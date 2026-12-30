@@ -1,0 +1,50 @@
+# WhichBump
+
+**Know which vulnerable package to fix first.**
+
+Code: https://github.com/Inward17/whichbump
+Demo app: https://github.com/Inward17/whichbump-demo
+
+## The problem
+
+Run `npm audit` on the small demo app and it reports 18 vulnerable packages, 13 of them marked high. It does not say which one matters. Most teams either upgrade everything and break something, or stop reading the alerts.
+
+## What it does
+
+Paste a public GitHub repo. WhichBump checks every installed package, then sorts the result into three groups:
+
+- **Fix now:** it ships, your code uses it, the risk is serious, and a fix exists
+- **Schedule:** it ships, but the risk is lower, there is no fix yet, or its use could not be confirmed
+- **Watch:** development only, or never imported
+
+On the demo app, the alerts become **4 upgrades to make now** and 2 to watch. Each one shows its reasons, the exact command to run, and a ready-written GitHub issue. You review and submit the issue yourself.
+
+It reads npm, pnpm, Yarn, uv, Poetry, Pipenv and pip files.
+
+## How it uses Produck
+
+- **`search`** finds the API routes when a scan starts. No route ID is hardcoded, and routes that need a login are skipped.
+- **`execute`** runs up to 40 vulnerability lookups in one call, with four calls at a time. The replies are trimmed inside Produck, so only the fields it uses come back.
+- **Real APIs behind it:** OSV for known vulnerabilities, Tavily and Exa for public exploit write-ups, and GitHub to check whether the issue already exists.
+
+Three things are fetched without Produck: the repo archive, exploit likelihood scores from FIRST (Produck has no route for them), and GitHub issues when Produck's GitHub route is rate limited.
+
+## When things go wrong
+
+- Only the lookups that failed are retried. If Produck says to wait, every call waits.
+- If Tavily is down, Exa takes over. If both are down, the ranking still works and the page says what is missing.
+- If a package could not be checked, the result says so. It is never counted as safe.
+- A wrong key or a missing repo gives a clear message, not a stack trace.
+
+## How I checked it
+
+- On `django/djangoproject.com`, WhichBump and the official `pip-audit` checked the same 81 packages and found the same 3 vulnerable ones.
+- On the demo app, it matches `npm audit` except for `mocha`, which npm counts only because of the packages it depends on.
+- On OWASP NodeGoat, it checked all 1,091 packages in 56 seconds, including two rate limit waits.
+- 40 automated tests cover lockfile reading, ranking, retries and issue drafts.
+
+## Limits
+
+- JavaScript and Python only, and public repos only.
+- "Uses it" means your code imports the package, not that it calls the vulnerable function.
+- Exploit write-ups are search results. Nobody has verified them.
