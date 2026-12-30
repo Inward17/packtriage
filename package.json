@@ -1,0 +1,18 @@
+{
+  "name": "patchfirst",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tells you which vulnerable packages in a GitHub repo to fix first, and why.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test",
+    "spike": "node scripts/spike.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3"
+  }
+}
