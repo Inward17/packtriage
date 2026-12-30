@@ -1,5 +1,5 @@
 {
-  "name": "whichbump",
+  "name": "packtriage",
   "version": "0.1.0",
   "private": true,
   "description": "Tells you which vulnerable packages in a GitHub repo to fix first, and why.",

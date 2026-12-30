@@ -68,6 +68,6 @@ test('issue drafts cannot notify people or inject markup', () => {
   assert.ok(!draft.body.includes('@someone'));
   assert.ok(!draft.body.includes('<img'));
   assert.ok(!draft.body.includes(' [l](http'));
-  assert.ok(draft.body.includes('<!-- whichbump:npm:a -->'));
+  assert.ok(draft.body.includes('<!-- packtriage:npm:a -->'));
   assert.equal(new URL(issueUrl('o/r', draft)).searchParams.get('body'), draft.body);
 });

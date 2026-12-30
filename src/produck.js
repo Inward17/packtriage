@@ -22,7 +22,7 @@ export async function connect({ apiKey = process.env.PRODUCK_API_KEY, timeoutMs 
   if (!apiKey) {
     throw new CallError('PRODUCK_API_KEY is not set. Create a key at https://agentic.tryproduck.com/quickstart', { status: 401 });
   }
-  const client = new Client({ name: 'whichbump', version: '0.1.0' });
+  const client = new Client({ name: 'packtriage', version: '0.1.0' });
   const transport = new StreamableHTTPClientTransport(new URL(MCP_URL), {
     requestInit: { headers: { Authorization: `Bearer ${apiKey}` } },
   });

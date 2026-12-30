@@ -1,8 +1,8 @@
-# WhichBump
+# PackTriage
 
-Paste a public GitHub repo. WhichBump tells you which vulnerable packages to fix first, and why, then drafts the GitHub issue.
+Paste a public GitHub repo. PackTriage tells you which vulnerable packages to fix first, and why, then drafts the GitHub issue.
 
-`npm audit` gives every alert the same volume. On the [demo app](https://github.com/Inward17/whichbump-demo) it reports 18 vulnerable packages. WhichBump turns them into **4 upgrades to make now** and 2 to watch.
+`npm audit` gives every alert the same volume. On the [demo app](https://github.com/Inward17/packtriage-demo) it reports 18 vulnerable packages. PackTriage turns them into **4 upgrades to make now** and 2 to watch.
 
 Built for Quackathon on the [Produck](https://agentic.tryproduck.com/quickstart) MCP router.
 
@@ -28,7 +28,7 @@ npm test
 | Find public write-ups about exploiting the worst ones | Tavily, then Exa | **Produck** |
 | Check whether the fix issue already exists | GitHub Issues | **Produck**, then direct |
 
-WhichBump uses both Produck tools. `search` finds the routes when a scan starts, so no route ID is hardcoded, and it skips routes that need a login. `execute` runs up to 40 calls in one request and trims the replies inside Produck, so only the needed fields come back. Four of those requests run at once, routes are searched while the repo downloads, and the ranking appears before the write-up search ends.
+PackTriage uses both Produck tools. `search` finds the routes when a scan starts, so no route ID is hardcoded, and it skips routes that need a login. `execute` runs up to 40 calls in one request and trims the replies inside Produck, so only the needed fields come back. Four of those requests run at once, routes are searched while the repo downloads, and the ranking appears before the write-up search ends.
 
 ## What it reads
 
@@ -39,7 +39,7 @@ WhichBump uses both Produck tools. `search` finds the routes when a scan starts,
 
 A repo with both languages gets both scanned: the topmost lockfile of each. Fix commands match the package manager.
 
-Package managers have their own audits (`npm audit`, `pnpm audit`, `pip-audit`, and `uv audit`, still in preview). Those list alerts. WhichBump checks the same kind of data, then uses your code and exploit likelihood to say what to upgrade first.
+Package managers have their own audits (`npm audit`, `pnpm audit`, `pip-audit`, and `uv audit`, still in preview). Those list alerts. PackTriage checks the same kind of data, then uses your code and exploit likelihood to say what to upgrade first.
 
 ## How it ranks
 
@@ -61,7 +61,7 @@ For npm, pnpm and Yarn, the fix command asks for the newest version in the fixed
 - **OSV down:** the scan fails. It never reports "no vulnerabilities" for packages it could not check; those are counted and listed.
 - **Duplicate issues:** drafts carry a hidden marker, and open issues are checked for it first.
 
-See it happen: `WHICHBUMP_SIMULATE_DOWN=tavily npm start`. Simulated failures are labelled in the Produck calls panel.
+See it happen: `PACKTRIAGE_SIMULATE_DOWN=tavily npm start`. Simulated failures are labelled in the Produck calls panel.
 
 ## Limits
 
@@ -71,4 +71,4 @@ See it happen: `WHICHBUMP_SIMULATE_DOWN=tavily npm start`. Simulated failures ar
 - pnpm and uv lockfiles, and compiled requirements, do not record which versions a parent accepts. The fix command says what to do if it changes nothing.
 - "Imported" means the package is loaded, not that the vulnerable function is called.
 - Write-up links are search results. They have not been verified.
-- WhichBump never posts to GitHub. You review and submit the prefilled issue yourself.
+- PackTriage never posts to GitHub. You review and submit the prefilled issue yourself.

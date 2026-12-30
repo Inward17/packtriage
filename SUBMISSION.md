@@ -1,9 +1,9 @@
-# WhichBump
+# PackTriage
 
 **Know which vulnerable package to fix first.**
 
-Code: https://github.com/Inward17/whichbump
-Demo app: https://github.com/Inward17/whichbump-demo
+Code: https://github.com/Inward17/packtriage
+Demo app: https://github.com/Inward17/packtriage-demo
 
 ## The problem
 
@@ -11,7 +11,7 @@ Run `npm audit` on the small demo app and it reports 18 vulnerable packages, 13 
 
 ## What it does
 
-Paste a public GitHub repo. WhichBump checks every installed package, then sorts the result into three groups:
+Paste a public GitHub repo. PackTriage checks every installed package, then sorts the result into three groups:
 
 - **Fix now:** it ships, your code uses it, the risk is serious, and a fix exists
 - **Schedule:** it ships, but the risk is lower, there is no fix yet, or its use could not be confirmed
@@ -38,7 +38,7 @@ Three things are fetched without Produck: the repo archive, exploit likelihood s
 
 ## How I checked it
 
-- On `django/djangoproject.com`, WhichBump and the official `pip-audit` checked the same 81 packages and found the same 3 vulnerable ones.
+- On `django/djangoproject.com`, PackTriage and the official `pip-audit` checked the same 81 packages and found the same 3 vulnerable ones.
 - On the demo app, it matches `npm audit` except for `mocha`, which npm counts only because of the packages it depends on.
 - On OWASP NodeGoat, it checked all 1,091 packages in 56 seconds, including two rate limit waits.
 - In a copy of the demo app, running the 4 suggested upgrades cleared every package marked Fix now, confirmed with `npm audit`.

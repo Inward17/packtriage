@@ -20,7 +20,7 @@ export function parseRepo(input) {
 export async function request(url, options = {}) {
   let response;
   try {
-    response = await fetch(url, { signal: AbortSignal.timeout(60_000), headers: { 'User-Agent': 'whichbump' }, ...options });
+    response = await fetch(url, { signal: AbortSignal.timeout(60_000), headers: { 'User-Agent': 'packtriage' }, ...options });
   } catch (error) {
     throw new CallError(`Could not reach ${new URL(url).host}`, { cause: error });
   }
@@ -67,7 +67,7 @@ export async function loadRepo({ owner, repo }, retry) {
     try {
       response = await request(`https://codeload.github.com/${owner}/${repo}/tar.gz/HEAD`);
     } catch (error) {
-      if (error.status === 404) throw new CallError(`${owner}/${repo} was not found, or it is private. WhichBump reads public repos only`, { status: 404 });
+      if (error.status === 404) throw new CallError(`${owner}/${repo} was not found, or it is private. PackTriage reads public repos only`, { status: 404 });
       throw error;
     }
     const chunks = [];
@@ -101,7 +101,7 @@ export async function loadRepo({ owner, repo }, retry) {
     else if (SOURCE.test(path)) sources.push(file.text());
   }
   if (!lockfiles.length) {
-    throw new CallError(`No lockfile in this repo, so installed versions are unknown. Create one (for example with npm install or uv lock), commit it, and scan again. WhichBump reads ${FILES}`, { status: 422 });
+    throw new CallError(`No lockfile in this repo, so installed versions are unknown. Create one (for example with npm install or uv lock), commit it, and scan again. PackTriage reads ${FILES}`, { status: 422 });
   }
   return { ...chooseLocks(lockfiles, manifests), sources, python, manifests: manifests.filter((m) => m.path.endsWith('.json')).map((m) => m.text) };
 }

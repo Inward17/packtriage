@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WhichBump</title>
+<title>PackTriage</title>
 <script>
 // Runs before the first paint, so the page never flashes the wrong theme.
 const savedTheme = () => { try { return localStorage.getItem('theme') ?? ''; } catch { return ''; } };
@@ -165,7 +165,7 @@ dialog pre { margin: 0 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; m
 </head>
 <body>
 <header class="bar"><div>
-  <span class="name">WhichBump</span>
+  <span class="name">PackTriage</span>
   <form id="form">
     <label for="repo">Public GitHub repo</label>
     <input id="repo" placeholder="owner/name" autocomplete="off" autocapitalize="off" spellcheck="false" required>
@@ -179,7 +179,7 @@ dialog pre { margin: 0 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; m
     <section id="start">
       <div>
       <h1>Find out which vulnerable packages to fix first</h1>
-      <p class="lead">WhichBump checks every package in your lockfile for known vulnerabilities, sees which ones your code really uses, and turns the alerts into a short list of upgrades. It never posts to GitHub.</p>
+      <p class="lead">PackTriage checks every package in your lockfile for known vulnerabilities, sees which ones your code really uses, and turns the alerts into a short list of upgrades. It never posts to GitHub.</p>
       <p class="lead">Works with npm, pnpm, Yarn, uv, Poetry, Pipenv and pip.</p>
       <button id="demo" type="button">Scan the demo app</button>
       </div>
@@ -433,7 +433,7 @@ systemDark.onchange = drawTheme;
 drawTheme();
 $('dialog-close').onclick = () => $('dialog').close();
 $('demo').onclick = () => {
-  $('repo').value = 'Inward17/whichbump-demo';
+  $('repo').value = 'Inward17/packtriage-demo';
   $('form').requestSubmit();
 };
 $('form').onsubmit = async (event) => {
@@ -477,7 +477,7 @@ $('form').onsubmit = async (event) => {
     if (!finished) throw new Error('The scan stopped early. Run it again');
     $('total').textContent = `${plural(calls, 'call')}, scan took ${seconds(Date.now() - started)}`;
   } catch (error) {
-    showError(error instanceof TypeError && /fetch|network/i.test(error.message) ? 'WhichBump is not running. Start it with npm start' : error.message);
+    showError(error instanceof TypeError && /fetch|network/i.test(error.message) ? 'PackTriage is not running. Start it with npm start' : error.message);
     $('field').classList.remove('checking');
     // A ranking that already arrived is still good.
     if (!$('result').childElementCount) {

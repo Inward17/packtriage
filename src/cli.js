@@ -6,7 +6,7 @@ let tools;
 try {
   tools = await connect();
   const router = new Router(tools, {
-    simulateDown: process.env.WHICHBUMP_SIMULATE_DOWN?.split(',') ?? [],
+    simulateDown: process.env.PACKTRIAGE_SIMULATE_DOWN?.split(',') ?? [],
     log: (e) => console.error(`  [${e.tool}] ${e.provider} ${e.route} calls=${e.calls ?? 1} failed=${e.failed ?? 0} status=${e.status} ${e.ms}ms try=${e.attempt ?? 1} ${e.message ?? ''}`),
   });
   const result = await scan(parseRepo(process.argv[2] ?? ''), { router, progress: (m) => console.error(m) });
