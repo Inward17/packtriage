@@ -1,3 +1,4 @@
+import { bySeverity } from './rank.js';
 import { request } from './repo.js';
 
 const marker = (group) => `whichbump:${group.id}`;
@@ -7,15 +8,17 @@ const code = (text) => `\`${String(text).replace(/`/g, '')}\``;
 
 export function draftIssue(group) {
   const count = group.findings.length;
+  const advisories = group.findings.flatMap((f) => f.advisories).sort(bySeverity);
+  const [worst] = advisories;
   const lines = [
     `Upgrading ${code(group.title)} deals with ${count} vulnerable package${count > 1 ? 's' : ''}.`,
-    '', '**Why now**', '', ...group.findings[0].reasons.map((r) => `- ${r}`),
+    '', '**The main problem**', '', `${safe(worst.summary)}.${worst.meaning ? ` ${worst.meaning}` : ''}`,
+    '', '**Why it matters here**', '', ...group.findings[0].reasons.map((r) => `- ${r}`),
     '', '**What to do**', '',
     ...group.findings.map((f) => `- ${code(`${f.name}@${f.version}`)}: ${code(f.fix)}`),
     '', '**Worst advisories**', '',
-    ...group.findings.flatMap((f) => f.advisories)
-      .sort((a, b) => (b.epss ?? 0) - (a.epss ?? 0)).slice(0, 8)
-      .map((a) => `- [${a.ids[0]}](${a.url}) (${a.severity}): ${safe(a.summary)}`),
+    ...advisories.slice(0, 8)
+      .map((a) => `- [${a.ids[0]}](${a.url}) (${a.severity}${a.score == null ? '' : `, ${a.score} out of 100`}): ${safe(a.summary)}`),
     '', 'Scan again after upgrading to confirm nothing is left.',
     '', `<!-- ${marker(group)} -->`,
   ];

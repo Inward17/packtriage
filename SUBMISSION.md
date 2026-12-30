@@ -17,7 +17,7 @@ Paste a public GitHub repo. WhichBump checks every installed package, then sorts
 - **Schedule:** it ships, but the risk is lower, there is no fix yet, or its use could not be confirmed
 - **Watch:** development only, or never imported
 
-On the demo app, the alerts become **4 upgrades to make now** and 2 to watch. Each one shows its reasons, the exact command to run, and a ready-written GitHub issue. You review and submit the issue yourself.
+On the demo app, the alerts become **4 upgrades to make now** and 2 to watch. Each one shows a severity score out of 100 (the official CVSS score times ten), what the threat could do in plain words, its reasons, the exact command to run, and a ready-written GitHub issue. You review and submit the issue yourself.
 
 It reads npm, pnpm, Yarn, uv, Poetry, Pipenv and pip files.
 
@@ -41,7 +41,8 @@ Three things are fetched without Produck: the repo archive, exploit likelihood s
 - On `django/djangoproject.com`, WhichBump and the official `pip-audit` checked the same 81 packages and found the same 3 vulnerable ones.
 - On the demo app, it matches `npm audit` except for `mocha`, which npm counts only because of the packages it depends on.
 - On OWASP NodeGoat, it checked all 1,091 packages in 56 seconds, including two rate limit waits.
-- 40 automated tests cover lockfile reading, ranking, retries and issue drafts.
+- In a copy of the demo app, running the 4 suggested upgrades cleared every package marked Fix now, confirmed with `npm audit`.
+- 43 automated tests cover lockfile reading, ranking, retries and issue drafts.
 
 ## Limits
 

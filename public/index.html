@@ -52,10 +52,11 @@ input::placeholder { color: var(--soft); opacity: 1; }
 button, .button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--act); color: var(--act-ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; transition: background-color .15s, opacity .15s; }
 button:hover, .button:hover { background: color-mix(in srgb, var(--act) 86%, var(--ink)); }
 button:disabled { opacity: .6; cursor: default; }
-select { height: 44px; font: inherit; padding: 0 8px; border: 0; border-radius: 8px; background: rgb(255 255 255 / .12); color: #fff; cursor: pointer; }
-select option { background: var(--panel); color: var(--ink); }
 .bar button { background: #fff; color: #14284d; }
 .bar button:hover { background: #dfe7f7; }
+#theme { width: 44px; padding: 0; margin-left: auto; background: rgb(255 255 255 / .12); color: #fff; }
+#theme:hover { background: rgb(255 255 255 / .22); }
+#theme:not(.dark) .sun, #theme.dark .moon { display: none; }
 .plain { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
 .plain:hover { background: var(--waiting); }
 
@@ -102,6 +103,17 @@ i.unchecked { background: transparent !important; box-shadow: inset 0 0 0 1px va
 .list > li + li { border-top: 1px solid var(--line); }
 .list > li > :not(.head, .draft) { grid-column: 1 / -1; }
 h3 { font-size: 1.25rem; line-height: 1.3; overflow-wrap: anywhere; }
+.head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 20px; }
+.score { text-align: center; min-width: 64px; }
+.score b { display: block; font: 600 2rem/1 var(--sign); font-variant-numeric: tabular-nums; }
+.score span { font-size: .8125rem; }
+.critical, .high { color: var(--now); } .moderate { color: var(--schedule); } .low, .unknown { color: var(--soft); }
+.problem { max-width: 75ch; }
+.problem a { font-weight: 600; }
+td b { font-variant-numeric: tabular-nums; }
+.threats table { min-width: 0; }
+.threats :is(th, td):first-child { white-space: nowrap; }
+.threats :is(th, td):last-child { width: 25%; padding-right: 0; }
 .why { color: var(--soft); font-size: .9375rem; margin-top: 4px; max-width: 75ch; }
 .commands { display: flex; gap: 8px 16px; align-items: center; justify-content: space-between; background: var(--bg); border-radius: 8px; padding: 6px 6px 6px 14px; }
 .commands ul { list-style: none; padding: 6px 0; min-width: 0; }
@@ -159,10 +171,7 @@ dialog pre { margin: 0 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; m
     <input id="repo" placeholder="owner/name" autocomplete="off" autocapitalize="off" spellcheck="false" required>
     <button id="go">Scan repo</button>
   </form>
-  <span class="theme">
-    <label for="theme">Theme</label>
-    <select id="theme"><option value="">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
-  </span>
+  <button id="theme" type="button"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g></svg></button>
 </div></header>
 <main id="main">
   <div>
@@ -296,6 +305,10 @@ function writeUps(g, searching) {
   return searching && g.tier === 'fix-now' ? el('p', { className: 'why' }, 'Searching for exploit write-ups…') : null;
 }
 
+// The server sends findings in this order too; threats from several packages need merging here.
+const weight = (a) => a.score ?? { critical: 90, high: 70, moderate: 40, low: 1 }[a.severity] ?? 0;
+const bySeverity = (a, b) => weight(b) - weight(a) || (b.epss ?? 0) - (a.epss ?? 0);
+
 function upgrade(repo, g, searching, open) {
   const button = el('button', { type: 'button', className: 'draft', onclick: () => draft(repo, g.id, button) }, 'Draft issue');
   if (g.tier !== 'fix-now') button.classList.add('plain');
@@ -304,17 +317,30 @@ function upgrade(repo, g, searching, open) {
     $('field').classList.toggle('focus', on);
     own.forEach((cell) => cell.classList.toggle('on', on));
   };
+  const threats = g.findings.flatMap((f) => f.advisories.map((a) => ({ ...a, on: `${f.name}@${f.version}` }))).sort(bySeverity);
+  const [worst] = threats;
+  const cve = (a) => a.ids.find((id) => id.startsWith('CVE-')) ?? a.ids[0];
   return el('li', { id: g.id, onmouseenter: focus(true), onmouseleave: focus(false) },
-    el('div', { className: 'head' }, el('h3', {}, g.title), el('p', { className: 'why' }, `${g.findings[0].reasons.join('. ')}.`)),
+    el('div', { className: 'head' },
+      el('div', { className: `score ${g.severity}` }, el('b', {}, String(g.score ?? '?')), el('span', {}, g.severity[0].toUpperCase() + g.severity.slice(1))),
+      // The first reason is the severity, which the score already shows.
+      el('div', {}, el('h3', {}, g.title), el('p', { className: 'why' }, `${g.findings[0].reasons.slice(1).join('. ')}.`))),
     button,
+    el('p', { className: 'problem' }, link(worst.url, worst.summary || cve(worst)), `. ${worst.meaning ?? ''}`),
     fixBlock(g),
     writeUps(g, searching),
-    el('details', { open: open.has(g.id) }, el('summary', {}, `${plural(g.findings.length, 'vulnerable package')}`),
+    el('details', { className: 'threats', open: open.has(`${g.id} threats`) }, el('summary', {}, threats.length > 1 ? `All ${threats.length} threats, worst first` : '1 threat'),
       el('div', { className: 'scroll' }, el('table', {},
-        el('thead', {}, el('tr', {}, el('th', {}, 'Installed'), el('th', {}, 'How to fix'), el('th', {}, 'Advisories'))),
+        el('thead', {}, el('tr', {}, el('th', {}, 'Score'), el('th', {}, 'Threat'), el('th', {}, 'Package'))),
+        el('tbody', {}, ...threats.map((a) => el('tr', {},
+          el('td', {}, el('b', { className: a.severity }, a.score === null ? a.severity : String(a.score))),
+          el('td', {}, link(a.url, a.summary || cve(a)), a.meaning ? el('p', { className: 'why' }, a.meaning) : null),
+          el('td', {}, el('code', {}, a.on)))))))),
+    el('details', { className: 'packages', open: open.has(`${g.id} packages`) }, el('summary', {}, `${plural(g.findings.length, 'vulnerable package')}`),
+      el('div', { className: 'scroll' }, el('table', {},
+        el('thead', {}, el('tr', {}, el('th', {}, 'Installed'), el('th', {}, 'How to fix'))),
         el('tbody', {}, ...g.findings.map((f) => el('tr', {},
-          el('td', {}, el('code', {}, `${f.name}@${f.version}`)), el('td', {}, f.fix),
-          el('td', {}, ...f.advisories.flatMap((a, i) => [i ? ', ' : '', link(a.url, a.ids.find((id) => id.startsWith('CVE-')) ?? a.ids[0])])))))))));
+          el('td', {}, el('code', {}, `${f.name}@${f.version}`)), el('td', {}, f.fix))))))));
 }
 
 function headline(r) {
@@ -331,7 +357,7 @@ function headline(r) {
 
 function show(r, searching = false) {
   // The same result arrives again once write-ups are in, so keep what the reader opened.
-  const open = new Set([...$('result').querySelectorAll('details[open]')].map((d) => d.closest('.list > li').id));
+  const open = new Set([...$('result').querySelectorAll('details[open]')].map((d) => `${d.closest('.list > li').id} ${d.className}`));
   const [title, status] = headline(r);
   $('title').textContent = title;
   $('status').textContent = status;
@@ -343,7 +369,8 @@ function show(r, searching = false) {
     }
   }
   drawLegend();
-  $('result').replaceChildren(
+  $('result').replaceChildren(...[
+    r.vulnerable ? el('p', { className: 'note' }, 'Sorted by severity, out of 100. This is the official CVSS score times ten.') : null,
     ...r.notes.map((n) => el('p', { className: 'note' }, `${n}.`)),
     ...Object.entries(TIERS).flatMap(([tier, [name, hint]]) => {
       const groups = r.groups.filter((g) => g.tier === tier);
@@ -351,7 +378,7 @@ function show(r, searching = false) {
         el('div', { className: `tier ${tier}` }, el('h2', {}, name), el('p', {}, hint)),
         el('ul', { className: 'list' }, ...groups.map((g) => upgrade(r.repo, g, searching, open))),
       ] : [];
-    }));
+    })].filter(Boolean));
 }
 
 async function draft(repo, group, button) {
@@ -389,11 +416,21 @@ function onProgress({ text, packages, lockfiles, checked, result }) {
   if (result) show(result, true);
 }
 
-$('theme').value = savedTheme();
-$('theme').onchange = () => {
-  document.documentElement.style.colorScheme = $('theme').value;
-  try { localStorage.setItem('theme', $('theme').value); } catch { /* Private window: the choice lasts until the page closes. */ }
+// Follows the system until the button is used.
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+const isDark = () => (document.documentElement.style.colorScheme || (systemDark.matches ? 'dark' : 'light')) === 'dark';
+const drawTheme = () => {
+  $('theme').classList.toggle('dark', isDark());
+  $('theme').title = $('theme').ariaLabel = `Switch to ${isDark() ? 'light' : 'dark'} theme`;
 };
+$('theme').onclick = () => {
+  const next = isDark() ? 'light' : 'dark';
+  document.documentElement.style.colorScheme = next;
+  try { localStorage.setItem('theme', next); } catch { /* Private window: the choice lasts until the page closes. */ }
+  drawTheme();
+};
+systemDark.onchange = drawTheme;
+drawTheme();
 $('dialog-close').onclick = () => $('dialog').close();
 $('demo').onclick = () => {
   $('repo').value = 'Inward17/whichbump-demo';

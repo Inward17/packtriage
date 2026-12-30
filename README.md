@@ -43,11 +43,15 @@ Package managers have their own audits (`npm audit`, `pnpm audit`, `pip-audit`, 
 
 ## How it ranks
 
-There is no hidden score. Packages are grouped by the direct dependency that brings them in, because that is what you upgrade.
+Packages are grouped by the direct dependency that brings them in, because that is what you upgrade.
 
 - **Fix now:** ships to production, your code imports it (or its parent), a fix exists, and it is high or critical severity or in the top 10% for exploit likelihood
 - **Schedule:** ships, but is lower risk, has no fix yet, or its use could not be confirmed
 - **Watch:** development only, or no import found
+
+Inside each group, the most severe comes first. The score out of 100 is the official CVSS base score times ten (CVSS 4 when the advisory has it, otherwise CVSS 3). A few advisories have no score; those show their severity word instead. Each threat also gets a plain sentence on what it could do, based on the weakness type (CWE) in its advisory.
+
+For npm, pnpm and Yarn, the fix command asks for the newest version in the fixed release line (`express@4`), because the first fixed version can still pull in vulnerable packages.
 
 ## When something fails
 

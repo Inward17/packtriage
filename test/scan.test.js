@@ -47,7 +47,8 @@ test('picks the fix from the range that covers the installed version', () => {
 
 test('tells direct, updatable and blocked fixes apart', () => {
   const p = { name: 'x', version: '1.0.0', direct: false, target: '1.2.0' };
-  assert.match(fixStep({ ...p, direct: true, requiredBy: [] }), /^npm install x@1\.2\.0$/);
+  assert.match(fixStep({ ...p, direct: true, requiredBy: [] }), /^npm install x@1$/);
+  assert.match(fixStep({ ...p, version: '0.21.0', target: '0.36.0', direct: true, requiredBy: [] }), /^npm install x@0\.36  \(breaking/);
   assert.match(fixStep({ ...p, direct: true, target: '2.0.0', requiredBy: [] }), /breaking/);
   assert.equal(fixStep({ ...p, requiredBy: [{ parent: 'a@1.0.0', range: '^1.0.0' }] }), 'npm update x');
   assert.match(fixStep({ ...p, requiredBy: [{ parent: 'a@1.0.0', range: '1.0.0' }] }), /^Upgrade a@1\.0\.0/);

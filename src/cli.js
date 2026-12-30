@@ -12,7 +12,7 @@ try {
   const result = await scan(parseRepo(process.argv[2] ?? ''), { router, progress: (m) => console.error(m) });
   console.log(`\n${result.repo}: ${result.vulnerable} vulnerable of ${result.packages} packages, ${result.groups.length} upgrades to consider\n`);
   for (const g of result.groups) {
-    console.log(`${g.tier.toUpperCase().padEnd(9)} ${g.title}  (${g.severity})`);
+    console.log(`${g.tier.toUpperCase().padEnd(9)} ${g.title}  (${g.severity}${g.score === null ? '' : `, ${g.score}/100`})`);
     for (const f of g.findings) console.log(`            ${f.name}@${f.version}: ${f.fix}`);
     for (const l of g.evidence?.links ?? []) console.log(`            write-up (${g.evidence.cve}): ${l.url}`);
   }

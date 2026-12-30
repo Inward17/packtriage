@@ -1,6 +1,7 @@
+import { bandOf, explain, scoreOf } from './explain.js';
 import { MANAGERS } from './managers.js';
 import { findPythonUsage, pypiName } from './python.js';
-import { compareFindings, mergeAdvisories, rank } from './rank.js';
+import { bySeverity, compareFindings, mergeAdvisories, rank } from './rank.js';
 import { findUsage, loadRepo, request } from './repo.js';
 import { CallError, withRetry } from './retry.js';
 
@@ -20,6 +21,7 @@ const projectOsv = `(body) => ({
   next: body.next_page_token ?? null,
   vulns: (body.vulns ?? []).filter((v) => !v.withdrawn).map((v) => ({
     id: v.id, aliases: v.aliases ?? [], summary: (v.summary ?? '').slice(0, 200), severity: v.database_specific?.severity ?? null,
+    vectors: (v.severity ?? []).map((s) => s.score), cwes: v.database_specific?.cwe_ids ?? [],
     affected: (v.affected ?? []).filter((a) => /^(npm|PyPI)$/.test(a.package?.ecosystem)).map((a) => ({
       ecosystem: a.package.ecosystem, name: a.package.name, ranges: (a.ranges ?? []).filter((r) => r.type !== 'GIT').map((r) => r.events),
     })),
@@ -136,7 +138,8 @@ export function groupFindings(findings) {
     // Pulled in by many: no single parent is the thing to upgrade, so name the package itself.
     const title = finding.direct || finding.via.length > MANY ? finding.name : finding.via.join(', ') || finding.name;
     const id = `${finding.manager ?? 'npm'}:${title}`;
-    const group = groups.get(id) ?? { id, title, manager: finding.manager ?? 'npm', tier: finding.tier, severity: finding.severity, epss: 0, findings: [] };
+    const group = groups.get(id) ?? { id, title, manager: finding.manager ?? 'npm', tier: finding.tier, severity: finding.severity, score: finding.score, epss: 0, findings: [] };
+    if (bySeverity(finding, group) < 0) Object.assign(group, { severity: finding.severity, score: finding.score });
     group.epss = Math.max(group.epss, finding.epss);
     group.findings.push(finding);
     groups.set(id, group);
@@ -239,12 +242,13 @@ export async function scan(target, { router, progress = () => {}, retry } = {}) 
   const findings = [...found].map(([p, vulns]) => {
     const advisories = mergeAdvisories(vulns.map((v) => {
       const ids = [v.id, ...v.aliases];
+      const score = scoreOf(v.vectors);
       const scores = ids.map((id) => epss.get(id)).filter((s) => s !== undefined);
       return {
-        ids, sources: ['osv'], severity: v.severity?.toLowerCase() ?? 'unknown', epss: scores.length ? Math.max(...scores) : null,
+        ids, sources: ['osv'], severity: v.severity?.toLowerCase() ?? bandOf(score), score, cwes: v.cwes, epss: scores.length ? Math.max(...scores) : null,
         fixedIn: fixFor(p.version, p.name, v.affected, p.ecosystem), summary: v.summary, url: `https://osv.dev/vulnerability/${encodeURIComponent(v.id)}`,
       };
-    }));
+    })).map((a) => ({ ...a, meaning: explain(a.cwes) })).sort(bySeverity);
     const uses = p.via.map((dep) => usage[p.ecosystem].get(dep));
     const packageUsage = uses.includes('imported') ? 'imported' : uses.includes('unknown') || !uses.length ? 'unknown' : 'not-found';
     const target = advisories.map((a) => a.fixedIn).filter(Boolean).sort(VERSIONS[p.ecosystem].compare).at(-1) ?? null;

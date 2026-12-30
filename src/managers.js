@@ -8,17 +8,19 @@ const npmVersions = {
   satisfies: semver.satisfies,
   breaking: (from, to) => semver.major(to) !== semver.major(from) || (semver.major(to) === 0 && semver.minor(to) !== semver.minor(from)),
 };
+// Ask for the newest version in the fixed release line. The first fixed version of a package can still pull in vulnerable ones.
+const line = (v) => (semver.major(v) ? `${semver.major(v)}` : `0.${semver.minor(v)}`);
 const js = { ecosystem: 'npm', versions: npmVersions };
 const python = { ecosystem: 'PyPI', versions: pep440 };
 
 /** In order of preference when one folder has several. `install` pins a direct dependency, `update` moves an indirect one. */
 export const MANAGERS = {
   npm: { ...js, file: /^(?:package-lock|npm-shrinkwrap)\.json$/, parse: (lock) => parseLockfile(lock.text),
-    install: (n, v) => `npm install ${n}@${v}`, update: (n) => `npm update ${n}` },
+    install: (n, v) => `npm install ${n}@${line(v)}`, update: (n) => `npm update ${n}` },
   pnpm: { ...js, file: /^pnpm-lock\.yaml$/, parse: parsePnpm,
-    install: (n, v, dev) => `pnpm add ${dev ? '-D ' : ''}${n}@${v}`, update: (n) => `pnpm update ${n}` },
+    install: (n, v, dev) => `pnpm add ${dev ? '-D ' : ''}${n}@${line(v)}`, update: (n) => `pnpm update ${n}` },
   yarn: { ...js, file: /^yarn\.lock$/, parse: parseYarn,
-    install: (n, v, dev) => `yarn add ${dev ? '-D ' : ''}${n}@${v}`,
+    install: (n, v, dev) => `yarn add ${dev ? '-D ' : ''}${n}@${line(v)}`,
     update: (n, { classic }) => (classic ? `Delete the ${n} entry from yarn.lock, then run yarn install` : `yarn up -R ${n}`) },
   uv: { ...python, file: /^uv\.lock$/, parse: parseUv,
     install: (n, v, dev) => `uv add ${dev ? '--dev ' : ''}"${n}>=${v}"`, update: (n) => `uv lock --upgrade-package ${n}` },

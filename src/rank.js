@@ -6,6 +6,10 @@ const LIKELY_EXPLOITED = 0.9;
 
 const level = (severity) => SEVERITY[severity?.toLowerCase()] ?? 0;
 
+// Without a score, sort by the lowest score its severity word can have.
+const weight = ({ score, severity }) => score ?? [0, 1, 40, 70, 90][level(severity)];
+export const bySeverity = (a, b) => weight(b) - weight(a) || (b.epss ?? 0) - (a.epss ?? 0);
+
 /** Merge advisories for one package that share any ID (GHSA, CVE), across sources. */
 export function mergeAdvisories(advisories) {
   const merged = [];
@@ -18,6 +22,8 @@ export function mergeAdvisories(advisories) {
         ids: [...new Set([...other.ids, ...current.ids])],
         sources: [...new Set([...other.sources, ...current.sources])],
         severity: level(other.severity) >= level(current.severity) ? other.severity : current.severity,
+        score: Math.max(other.score ?? -1, current.score ?? -1) < 0 ? null : Math.max(other.score ?? -1, current.score ?? -1),
+        cwes: [...new Set([...(other.cwes ?? []), ...(current.cwes ?? [])])],
         epss: other.epss ?? current.epss ?? null,
         fixedIn: other.fixedIn ?? current.fixedIn ?? null,
         summary: other.summary || current.summary,
@@ -34,13 +40,14 @@ export function mergeAdvisories(advisories) {
  * `usage` is 'imported', 'not-found' or 'unknown'; unknown is never treated as unused.
  */
 export function rank({ dev, usage, advisories }) {
-  const severity = advisories.reduce(
-    (worst, a) => (level(a.severity) > level(worst) ? a.severity : worst), 'unknown');
+  const [worst] = [...advisories].sort(bySeverity);
+  const severity = worst?.severity ?? 'unknown';
+  const score = worst?.score ?? null;
   const epss = Math.max(0, ...advisories.map((a) => a.epss ?? 0));
   const serious = advisories.filter((a) => level(a.severity) >= 3 || (a.epss ?? 0) >= LIKELY_EXPLOITED);
   const fixable = serious.some((a) => a.fixedIn);
 
-  const reasons = [`Worst severity: ${severity}`];
+  const reasons = [`Worst severity: ${severity}${score === null ? '' : `, ${score} out of 100`}`];
   if (epss >= LIKELY_EXPLOITED) {
     reasons.push(`More likely to be exploited than ${Math.floor(epss * 100)}% of known vulnerabilities`);
   }
@@ -59,12 +66,11 @@ export function rank({ dev, usage, advisories }) {
     if (serious.length && fixable) tier = 'fix-now';
   }
   reasons.push(advisories.some((a) => a.fixedIn) ? 'A fixed version is available' : 'No fixed version yet');
-  return { tier, severity, epss, reasons };
+  return { tier, severity, score, epss, reasons };
 }
 
 export function compareFindings(a, b) {
   return TIERS.indexOf(a.tier) - TIERS.indexOf(b.tier)
-    || level(b.severity) - level(a.severity)
-    || b.epss - a.epss
+    || bySeverity(a, b)
     || a.name.localeCompare(b.name);
 }
