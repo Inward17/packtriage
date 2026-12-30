@@ -1,5 +1,5 @@
 {
-  "name": "patchfirst",
+  "name": "whichbump",
   "version": "0.1.0",
   "private": true,
   "description": "Tells you which vulnerable packages in a GitHub repo to fix first, and why.",
@@ -13,6 +13,8 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
-    "semver": "^7.8.6"
+    "semver": "^7.8.6",
+    "smol-toml": "^1.9.1",
+    "yaml": "^2.9.1"
   }
 }

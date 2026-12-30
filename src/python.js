@@ -1,0 +1,195 @@
+import { parse as parseToml } from 'smol-toml';
+import { trace } from './trace.js';
+
+/** PyPI treats Flask_Login, flask.login and flask-login as one name. */
+export const pypiName = (name) => name.toLowerCase().replace(/[-_.]+/g, '-');
+
+const VERSION = /^v?(?:(\d+)!)?(\d+(?:\.\d+)*)(?:[-_.]?(a|b|c|rc|alpha|beta|pre|preview)[-_.]?(\d*))?(?:[-_.]?(?:post|rev|r)[-_.]?(\d*)|-(\d+))?(?:[-_.]?dev[-_.]?(\d*))?(?:\+[a-z0-9._-]+)?$/i;
+
+function parts(version) {
+  const m = VERSION.exec(version.trim());
+  if (!m) return null;
+  const [, epoch, release, pre, preN, post, postShort, dev] = m;
+  const hasPost = post !== undefined || postShort !== undefined;
+  // A dev build sorts before its release, and before that release's alphas.
+  const stage = pre ? { a: 1, b: 2 }[pre[0].toLowerCase()] ?? 3 : dev !== undefined && !hasPost ? 0 : 4;
+  return {
+    release: release.split('.').map(Number),
+    rest: [stage, Number(preN || 0), hasPost ? 1 + Number(post || postShort || 0) : 0, dev === undefined ? Infinity : Number(dev || 0)],
+    epoch: Number(epoch ?? 0),
+  };
+}
+
+/** PEP 440 versions, with the few operations the scan needs. */
+export const pep440 = {
+  valid: (version) => parts(version) !== null,
+  compare(a, b) {
+    const x = parts(a);
+    const y = parts(b);
+    if (!x || !y) throw new Error(`Not a Python version: ${x ? b : a}`);
+    if (x.epoch !== y.epoch) return x.epoch - y.epoch;
+    for (let i = 0; i < Math.max(x.release.length, y.release.length); i++) {
+      const diff = (x.release[i] ?? 0) - (y.release[i] ?? 0);
+      if (diff) return diff;
+    }
+    const at = x.rest.findIndex((n, i) => n !== y.rest[i]);
+    return at === -1 ? 0 : x.rest[at] - y.rest[at];
+  },
+  breaking(from, to) {
+    const [a, b] = [parts(from).release, parts(to).release];
+    return a[0] !== b[0] || (b[0] === 0 && (a[1] ?? 0) !== (b[1] ?? 0));
+  },
+  /** True or false for plain comparisons, null for anything this does not understand. */
+  satisfies(version, range) {
+    if (!range || range.trim() === '*') return true;
+    let ok = true;
+    for (const clause of range.split(',')) {
+      const [, op, wanted] = /^\s*(>=|<=|==|!=|>|<)\s*([^\s*]+)\s*$/.exec(clause) ?? [];
+      if (!op || !pep440.valid(wanted)) return null;
+      const diff = pep440.compare(version, wanted);
+      ok &&= { '>=': diff >= 0, '<=': diff <= 0, '==': diff === 0, '!=': diff !== 0, '>': diff > 0, '<': diff < 0 }[op];
+    }
+    return ok;
+  },
+};
+
+const requirementName = (text) => pypiName(/^\s*([A-Za-z0-9][A-Za-z0-9._-]*)/.exec(text)?.[1] ?? '');
+
+function toml(text, file) {
+  try {
+    return parseToml(text);
+  } catch {
+    throw new Error(`${file} is not valid TOML`);
+  }
+}
+
+export function parseUv({ text }) {
+  const packages = toml(text, 'uv.lock').package ?? [];
+  const nodes = new Map();
+  const byName = new Map();
+  for (const p of packages) {
+    const id = `${p.name}@${p.version}`;
+    nodes.set(id, { name: p.name, version: p.version, entry: p });
+    byName.set(p.name, [...(byName.get(p.name) ?? []), id]);
+  }
+  const ids = (dep) => (dep.version ? [`${dep.name}@${dep.version}`] : byName.get(dep.name) ?? []).filter((id) => nodes.has(id));
+  const own = (p) => p.source?.virtual !== undefined || p.source?.editable !== undefined;
+  const optional = (p) => Object.values(p['optional-dependencies'] ?? {}).flat();
+  const roots = packages.filter(own).flatMap((p) => [
+    ...[...(p.dependencies ?? []), ...optional(p)].map((dep) => [dep, true]),
+    ...Object.values(p['dev-dependencies'] ?? {}).flat().map((dep) => [dep, false]),
+  ]).flatMap(([dep, ships]) => ids(dep).map((id) => ({ label: dep.name, id, ships })));
+  // The lockfile does not say which versions a parent accepts, hence the null ranges.
+  const next = (id) => {
+    const { entry } = nodes.get(id);
+    return [...(entry.dependencies ?? []), ...optional(entry)].flatMap(ids).map((child) => [child, null]);
+  };
+  const local = (p) => own(p) || p.source?.directory !== undefined || p.source?.path !== undefined || p.source?.git !== undefined;
+  return trace({ nodes, roots, next }).filter((p) => !local(nodes.get(`${p.name}@${p.version}`).entry));
+}
+
+export function parsePoetry({ text, manifests }) {
+  const packages = toml(text, 'poetry.lock').package ?? [];
+  const nodes = new Map(packages.map((p) => [pypiName(p.name), { name: pypiName(p.name), version: p.version, entry: p }]));
+  const project = toml(manifests.find((m) => /(?:^|\/)pyproject\.toml$/.test(m.path))?.text ?? '', 'pyproject.toml');
+  const { poetry = {} } = project.tool ?? {};
+  const groups = Object.entries(poetry.group ?? {}).map(([name, g]) => [Object.keys(g.dependencies ?? {}), name === 'main']);
+  const roots = [
+    [Object.keys(poetry.dependencies ?? {}), true],
+    [(project.project?.dependencies ?? []).map(requirementName), true],
+    [Object.values(project.project?.['optional-dependencies'] ?? {}).flat().map(requirementName), true],
+    [Object.values(project['dependency-groups'] ?? {}).flat().filter((d) => typeof d === 'string').map(requirementName), false],
+    [Object.keys(poetry['dev-dependencies'] ?? {}), false],
+    ...groups,
+  ].flatMap(([names, ships]) => names.map((name) => ({ label: pypiName(name), id: pypiName(name), ships })));
+  const range = (spec) => (typeof spec === 'string' ? spec : Array.isArray(spec) ? null : spec?.version ?? null);
+  return trace({
+    nodes, roots,
+    next: (id) => Object.entries(nodes.get(id).entry.dependencies ?? {}).map(([name, spec]) => [pypiName(name), range(spec)]),
+  });
+}
+
+const flat = (name, version, dev) => ({ name: pypiName(name), version, dev, direct: true, traced: false, via: [pypiName(name)], requiredBy: [] });
+
+export function parsePipfile({ text }) {
+  let lock;
+  try {
+    lock = JSON.parse(text);
+  } catch {
+    throw new Error('Pipfile.lock is not valid JSON');
+  }
+  const read = (section, dev) => Object.entries(lock[section] ?? {})
+    .filter(([, p]) => p.version).map(([name, p]) => flat(name, p.version.replace(/^==/, ''), dev));
+  const main = read('default', false);
+  return [...main, ...read('develop', true).filter((d) => !main.some((m) => m.name === d.name))];
+}
+
+/**
+ * Only exact pins name an installed version. Everything else is reported back as unpinned.
+ * pip-compile and uv note who asked for each package in "# via" comments, which gives the graph.
+ */
+export function parseRequirements({ files }) {
+  const pins = new Map();
+  const unpinned = new Set();
+  let annotated = false;
+  for (const { path, text } of files) {
+    const dev = /dev|test|lint|docs?\b/i.test(path.slice(path.lastIndexOf('/') + 1));
+    let current = null;
+    for (const raw of text.replace(/\\\r?\n/g, ' ').split(/\r?\n/)) {
+      const [, listed] = /^\s+#(?:\s*via)?\s*(.*)$/.exec(raw) ?? [];
+      if (listed !== undefined) {
+        annotated ||= /#\s*via\b/.test(raw);
+        for (const parent of listed.split(',').map((p) => p.trim()).filter(Boolean)) current?.parents.add(parent);
+        continue;
+      }
+      const line = raw.replace(/(?:^|\s)#.*$/, '').trim();
+      if (!line) continue;
+      current = null;
+      const [, name, rest] = /^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*(.*)$/.exec(line) ?? [];
+      if (!name || /^(?:https?:|git\+)/.test(line) || rest.startsWith('@') || /^[:/\\]/.test(rest)) continue;
+      const [, version] = /^={2,3}\s*([^\s;,*]+)\s*(?:;|--|$)/.exec(rest) ?? [];
+      if (!version) {
+        unpinned.add(pypiName(name));
+        continue;
+      }
+      const id = `${pypiName(name)}@${version}`;
+      current = pins.get(id) ?? { name: pypiName(name), version, dev: true, parents: new Set() };
+      current.dev &&= dev;
+      pins.set(id, current);
+    }
+  }
+  const list = annotated ? traceVia(pins) : [...pins.values()].map((p) => flat(p.name, p.version, p.dev));
+  list.forEach((p) => unpinned.delete(p.name));
+  return Object.assign(list, { unpinned: [...unpinned] });
+}
+
+function traceVia(pins) {
+  const names = new Set([...pins.values()].map((p) => p.name));
+  // Anything that is not another pinned package is a file or the project itself: "-r requirements.in", "app (pyproject.toml)".
+  const isRoot = (parent) => /[\s(]/.test(parent) || !names.has(pypiName(parent));
+  const children = new Map();
+  for (const [id, { parents }] of pins) {
+    for (const parent of parents) if (!isRoot(parent)) children.set(pypiName(parent), [...(children.get(pypiName(parent)) ?? []), [id, null]]);
+  }
+  const roots = [...pins].filter(([, p]) => !p.parents.size || [...p.parents].some(isRoot)).map(([id, p]) => ({ label: p.name, id, ships: !p.dev }));
+  return trace({ nodes: pins, roots, next: (id) => children.get(pins.get(id).name) ?? [] });
+}
+
+// Packages whose import name is not their package name.
+const MODULES = {
+  pyyaml: 'yaml', pillow: 'pil', beautifulsoup4: 'bs4', 'scikit-learn': 'sklearn', 'python-dateutil': 'dateutil', 'opencv-python': 'cv2',
+  'opencv-python-headless': 'cv2', pyjwt: 'jwt', 'python-jose': 'jose', 'python-dotenv': 'dotenv', djangorestframework: 'rest_framework',
+  attrs: 'attr', 'psycopg2-binary': 'psycopg2', pycryptodome: 'crypto', gitpython: 'git', 'python-multipart': 'multipart', mysqlclient: 'mysqldb',
+  grpcio: 'grpc', 'websocket-client': 'websocket', pyopenssl: 'openssl', protobuf: 'google',
+};
+
+/** An import name can differ from the package name, so a missing import is 'unknown', never 'not-found'. */
+export function findPythonUsage(names, sources) {
+  const imported = new Set();
+  for (const text of sources) {
+    for (const [, from, list] of text.matchAll(/^[ \t]*(?:from[ \t]+([\w.]+)[ \t]+import\b|import[ \t]+([^\n#;]+))/gm)) {
+      for (const item of (from ?? list).split(',')) imported.add(item.trim().split(/[.\s]/)[0].toLowerCase());
+    }
+  }
+  return new Map(names.map((name) => [name, imported.has(MODULES[name] ?? name.replace(/-/g, '_')) ? 'imported' : 'unknown']));
+}

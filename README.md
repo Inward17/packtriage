@@ -1,8 +1,8 @@
-# PatchFirst
+# WhichBump
 
-Paste a public GitHub repo. PatchFirst tells you which vulnerable npm packages to fix first, and why, then drafts the GitHub issue.
+Paste a public GitHub repo. WhichBump tells you which vulnerable packages to fix first, and why, then drafts the GitHub issue.
 
-`npm audit` gives every alert the same volume. On the [demo app](https://github.com/Inward17/patchfirst-demo) it reports 18 vulnerable packages. PatchFirst turns them into **4 upgrades to make now** and 2 to watch.
+`npm audit` gives every alert the same volume. On the [demo app](https://github.com/Inward17/whichbump-demo) it reports 18 vulnerable packages. WhichBump turns them into **4 upgrades to make now** and 2 to watch.
 
 Built for Quackathon on the [Produck](https://agentic.tryproduck.com/quickstart) MCP router.
 
@@ -22,13 +22,24 @@ npm test
 
 | Step | Source | Reached through |
 |---|---|---|
-| Read `package-lock.json` and source files | GitHub archive | Direct |
+| Read the lockfiles and source files | GitHub archive | Direct |
 | Match every installed version to known vulnerabilities | OSV | **Produck** |
 | Look up how likely each CVE is to be exploited | FIRST EPSS | Direct (Produck has no route) |
 | Find public write-ups about exploiting the worst ones | Tavily, then Exa | **Produck** |
 | Check whether the fix issue already exists | GitHub Issues | **Produck**, then direct |
 
-PatchFirst uses both Produck tools. `search` finds the routes when a scan starts, so no route ID is hardcoded, and it skips routes that need a login. `execute` runs up to 40 calls in one request and trims the replies inside Produck, so only the needed fields come back. Four of those requests run at once, routes are searched while the repo downloads, and the ranking appears before the write-up search ends.
+WhichBump uses both Produck tools. `search` finds the routes when a scan starts, so no route ID is hardcoded, and it skips routes that need a login. `execute` runs up to 40 calls in one request and trims the replies inside Produck, so only the needed fields come back. Four of those requests run at once, routes are searched while the repo downloads, and the ranking appears before the write-up search ends.
+
+## What it reads
+
+| Language | Files |
+|---|---|
+| JavaScript | `package-lock.json` (npm 7+), `pnpm-lock.yaml` (pnpm 8+, lockfile version 6 to 9), `yarn.lock` (1 and later) |
+| Python | `uv.lock`, `poetry.lock`, `Pipfile.lock`, `requirements*.txt` and `requirements*.lock` |
+
+A repo with both languages gets both scanned: the topmost lockfile of each. Fix commands match the package manager.
+
+Package managers have their own audits (`npm audit`, `pnpm audit`, `pip-audit`, and `uv audit`, still in preview). Those list alerts. WhichBump checks the same kind of data, then uses your code and exploit likelihood to say what to upgrade first.
 
 ## How it ranks
 
@@ -46,11 +57,14 @@ There is no hidden score. Packages are grouped by the direct dependency that bri
 - **OSV down:** the scan fails. It never reports "no vulnerabilities" for packages it could not check; those are counted and listed.
 - **Duplicate issues:** drafts carry a hidden marker, and open issues are checked for it first.
 
-See it happen: `PATCHFIRST_SIMULATE_DOWN=tavily npm start`. Simulated failures are labelled in the Produck calls panel.
+See it happen: `WHICHBUMP_SIMULATE_DOWN=tavily npm start`. Simulated failures are labelled in the Produck calls panel.
 
 ## Limits
 
-- npm only, with a `package-lock.json` from npm 7 or newer. In a repo with several lockfiles, the topmost one is scanned.
+- JavaScript and Python only. Other lockfiles in the repo are named in the results, not scanned.
+- Python packages without an exact version (`requests>=2`) cannot be checked. They are counted and listed.
+- A Python import name can differ from the package name, so a package with no import found goes to Schedule, never to Watch.
+- pnpm and uv lockfiles, and compiled requirements, do not record which versions a parent accepts. The fix command says what to do if it changes nothing.
 - "Imported" means the package is loaded, not that the vulnerable function is called.
 - Write-up links are search results. They have not been verified.
-- PatchFirst never posts to GitHub. You review and submit the prefilled issue yourself.
+- WhichBump never posts to GitHub. You review and submit the prefilled issue yourself.

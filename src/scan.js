@@ -1,8 +1,8 @@
-import semver from 'semver';
-import { parseLockfile } from './lockfile.js';
+import { MANAGERS } from './managers.js';
+import { findPythonUsage, pypiName } from './python.js';
 import { compareFindings, mergeAdvisories, rank } from './rank.js';
 import { findUsage, loadRepo, request } from './repo.js';
-import { withRetry } from './retry.js';
+import { CallError, withRetry } from './retry.js';
 
 // Produck rate-limits bursts, so stay well under what it accepts at once.
 const BATCH = 40;
@@ -10,6 +10,7 @@ const PARALLEL = 4;
 const CACHE_MS = 60 * 60 * 1000;
 const cache = new Map();
 const EVIDENCE_LIMIT = 4;
+const MANY = 3;
 
 const chunk = (list, size) =>
   Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
@@ -19,22 +20,28 @@ const projectOsv = `(body) => ({
   next: body.next_page_token ?? null,
   vulns: (body.vulns ?? []).filter((v) => !v.withdrawn).map((v) => ({
     id: v.id, aliases: v.aliases ?? [], summary: (v.summary ?? '').slice(0, 200), severity: v.database_specific?.severity ?? null,
-    affected: (v.affected ?? []).filter((a) => a.package?.ecosystem === 'npm').map((a) => ({
-      name: a.package.name, ranges: (a.ranges ?? []).filter((r) => r.type === 'SEMVER').map((r) => r.events),
+    affected: (v.affected ?? []).filter((a) => /^(npm|PyPI)$/.test(a.package?.ecosystem)).map((a) => ({
+      ecosystem: a.package.ecosystem, name: a.package.name, ranges: (a.ranges ?? []).filter((r) => r.type !== 'GIT').map((r) => r.events),
     })),
   })),
 })`;
 
+const VERSIONS = { npm: MANAGERS.npm.versions, PyPI: MANAGERS.pip.versions };
+
 /** The version that fixes the affected range containing `version`, or null. */
-export function fixFor(version, name, affected) {
-  for (const { name: affectedName, ranges } of affected) {
-    if (affectedName !== name) continue;
+export function fixFor(version, name, affected, ecosystem = 'npm') {
+  const { compare, valid } = VERSIONS[ecosystem];
+  const same = ecosystem === 'PyPI' ? (a) => pypiName(a) === pypiName(name) : (a) => a === name;
+  for (const entry of affected) {
+    if ((entry.ecosystem ?? 'npm') !== ecosystem || !same(entry.name)) continue;
+    const { ranges } = entry;
     for (const events of ranges) {
       let introduced = null;
       for (const event of events) {
-        if (event.introduced !== undefined) introduced = event.introduced === '0' ? '0.0.0-0' : event.introduced;
+        if (event.introduced !== undefined) introduced = event.introduced;
         if (event.fixed && introduced) {
-          if (semver.gte(version, introduced) && semver.lt(version, event.fixed)) return event.fixed;
+          const after = introduced === '0' || (valid(introduced) && compare(version, introduced) >= 0);
+          if (after && valid(event.fixed) && compare(version, event.fixed) < 0) return event.fixed;
           introduced = null;
         }
       }
@@ -46,7 +53,7 @@ export function fixFor(version, name, affected) {
 async function matchVulnerabilities(router, packages, progress) {
   const found = new Map();
   const unchecked = [];
-  const key = (p) => `${p.name}@${p.version}`;
+  const key = (p) => `${p.ecosystem}:${p.name}@${p.version}`;
   const queue = [];
   const known = [];
   packages.forEach((p, i) => {
@@ -71,13 +78,13 @@ async function matchVulnerabilities(router, packages, progress) {
     while (queue.length) {
       const group = queue.splice(0, BATCH);
       const replies = await router.callMany('vulnerabilities', group.map(({ p, token }) => ({
-        body: { package: { name: p.name, ecosystem: 'npm' }, version: p.version, ...(token && { page_token: token }) },
+        body: { package: { name: p.name, ecosystem: p.ecosystem }, version: p.version, ...(token && { page_token: token }) },
       })), projectOsv);
       const checked = [];
       replies.forEach((reply, k) => {
         const { p, i } = group[k];
         if (!reply.ok) {
-          unchecked.push(key(p));
+          unchecked.push(p);
           checked.push([i, 'unchecked']);
           return;
         }
@@ -89,11 +96,11 @@ async function matchVulnerabilities(router, packages, progress) {
     }
   };
   await Promise.all(Array.from({ length: PARALLEL }, work));
-  const failed = new Set(unchecked);
+  const failed = new Set(unchecked.map(key));
   for (const p of packages) {
     if (!failed.has(key(p)) && !cache.has(key(p))) cache.set(key(p), { at: Date.now(), vulns: found.get(p) ?? [] });
   }
-  return { found, unchecked: [...new Set(unchecked)] };
+  return { found, unchecked: [...new Set(unchecked)].map((p) => `${p.name}@${p.version}`) };
 }
 
 /** Exploit likelihood from FIRST's public EPSS feed. Produck has no route for it. */
@@ -107,15 +114,17 @@ async function loadEpss(cves, retry) {
   return scores;
 }
 
-/** Plain instruction for getting one package to its fixed version. */
-export function fixStep({ name, version, direct, target, requiredBy }) {
+/** Plain instruction for getting one package to its fixed version. Notes follow two spaces and an open bracket. */
+export function fixStep({ name, version, direct, dev, via = [], target, requiredBy, manager = 'npm', classic }) {
+  const { versions, install, update } = MANAGERS[manager];
   if (!target) return `No fixed version of ${name} yet`;
-  if (direct) {
-    const major = semver.major(target) !== semver.major(version) || (semver.major(target) === 0 && semver.minor(target) !== semver.minor(version));
-    return `npm install ${name}@${target}${major ? '  (breaking release: read its changelog first)' : ''}`;
+  if (direct) return `${install(name, target, dev)}${versions.breaking(version, target) ? '  (breaking release: read its changelog first)' : ''}`;
+  const blockers = requiredBy.filter(({ range }) => range !== null && versions.satisfies(target, range) === false);
+  if (!blockers.length) {
+    // Some lockfiles leave out which versions a parent accepts.
+    const unsure = requiredBy.some(({ range }) => range === null || versions.satisfies(target, range) === null);
+    return `${update(name, { classic })}${unsure && via.length ? `  (if it stays on the old version, upgrade ${via.length > MANY ? 'the packages that pull it in' : via.join(' and ')})` : ''}`;
   }
-  const blockers = requiredBy.filter(({ range }) => !semver.satisfies(target, range));
-  if (!blockers.length) return `npm update ${name}`;
   const ranges = [...new Set(blockers.map((b) => b.range))].join(' or ');
   return `Upgrade ${blockers.map((b) => b.parent).join(' and ')} (${blockers.length > 1 ? 'they accept' : 'it accepts'} only ${name} ${ranges})`;
 }
@@ -124,11 +133,13 @@ export function fixStep({ name, version, direct, target, requiredBy }) {
 export function groupFindings(findings) {
   const groups = new Map();
   for (const finding of [...findings].sort(compareFindings)) {
-    const title = finding.direct ? finding.name : finding.via.join(', ') || finding.name;
-    const group = groups.get(title) ?? { title, tier: finding.tier, severity: finding.severity, epss: 0, findings: [] };
+    // Pulled in by many: no single parent is the thing to upgrade, so name the package itself.
+    const title = finding.direct || finding.via.length > MANY ? finding.name : finding.via.join(', ') || finding.name;
+    const id = `${finding.manager ?? 'npm'}:${title}`;
+    const group = groups.get(id) ?? { id, title, manager: finding.manager ?? 'npm', tier: finding.tier, severity: finding.severity, epss: 0, findings: [] };
     group.epss = Math.max(group.epss, finding.epss);
     group.findings.push(finding);
-    groups.set(title, group);
+    groups.set(id, group);
   }
   return [...groups.values()].sort((a, b) => compareFindings({ ...a, name: a.title }, { ...b, name: b.title }));
 }
@@ -172,18 +183,44 @@ async function addEvidence(router, groups, notes) {
   if (pending.length) notes.push('Web search is unavailable, so public exploit write-ups are missing. Ranking is not affected');
 }
 
+/** Read every chosen lockfile into one package list, shipped packages first: if a limit cuts the scan short, they matter most. */
+function readPackages(locks, notes) {
+  const packages = [];
+  let skipped = 0;
+  let failure = null;
+  for (const lock of locks) {
+    const { ecosystem, versions, parse } = MANAGERS[lock.manager];
+    let list;
+    try {
+      list = parse(lock);
+    } catch (error) {
+      failure ??= new CallError(error.message, { status: 422 });
+      notes.push(`${lock.path} was not scanned: ${error.message}`);
+      skipped++;
+      continue;
+    }
+    const { unpinned = [], classic } = list;
+    if (unpinned.length) {
+      skipped += unpinned.length;
+      notes.push(`${unpinned.length} Python packages have no exact version in ${lock.path}, so they were not checked: ${unpinned.slice(0, 5).join(', ')}${unpinned.length > 5 ? '…' : ''}`);
+    }
+    for (const p of list) {
+      if (versions.valid(p.version)) packages.push({ ...p, ecosystem, manager: lock.manager, classic });
+    }
+  }
+  if (!packages.length) throw failure ?? new CallError(skipped ? 'No package here has an exact version, so there is nothing to check' : 'The lockfile lists no packages', { status: 422 });
+  return { packages: packages.sort((a, b) => a.dev - b.dev), skipped };
+}
+
 export async function scan(target, { router, progress = () => {}, retry } = {}) {
   const notes = [];
   progress(`Downloading ${target.owner}/${target.repo}`);
   // Find routes while the repo downloads. A failure surfaces on the first call that needs one.
   router.routes().catch(() => {});
-  const { lockfile, otherLockfiles, sources, manifests } = await loadRepo(target, retry);
-  if (otherLockfiles.length) notes.push(`Only ${lockfile.path} was scanned. Not scanned: ${otherLockfiles.slice(0, 5).join(', ')}${otherLockfiles.length > 5 ? ` and ${otherLockfiles.length - 5} more` : ''}`);
-
-  const packages = parseLockfile(lockfile.text).filter((p) => semver.valid(p.version))
-    // Shipped packages first: if a limit cuts the scan short, they matter most.
-    .sort((a, b) => a.dev - b.dev);
-  progress(`Checking ${packages.length} packages`, { packages: packages.map((p) => `${p.name}@${p.version}`) });
+  const { locks, others, sources, python, manifests } = await loadRepo(target, retry);
+  if (others.length) notes.push(`Only ${locks.map((l) => l.path).join(' and ')} ${locks.length > 1 ? 'were' : 'was'} scanned. Not scanned: ${others.slice(0, 5).join(', ')}${others.length > 5 ? ` and ${others.length - 5} more` : ''}`);
+  const { packages, skipped } = readPackages(locks, notes);
+  progress(`Checking ${packages.length} packages`, { packages: packages.map((p) => `${p.name}@${p.version}`), lockfiles: locks.map((l) => l.path) });
   const { found, unchecked } = await matchVulnerabilities(router, packages, progress);
   if (unchecked.length === packages.length && packages.length) {
     throw new Error('The vulnerability database did not answer, so nothing was checked. Try again in a few minutes');
@@ -197,27 +234,28 @@ export async function scan(target, { router, progress = () => {}, retry } = {}) 
     return new Map();
   });
 
-  const usage = findUsage([...new Set(packages.flatMap((p) => p.via))], sources, manifests);
+  const direct = (ecosystem) => [...new Set(packages.filter((p) => p.ecosystem === ecosystem).flatMap((p) => p.via))];
+  const usage = { npm: findUsage(direct('npm'), sources, manifests), PyPI: findPythonUsage(direct('PyPI'), python) };
   const findings = [...found].map(([p, vulns]) => {
     const advisories = mergeAdvisories(vulns.map((v) => {
       const ids = [v.id, ...v.aliases];
       const scores = ids.map((id) => epss.get(id)).filter((s) => s !== undefined);
       return {
         ids, sources: ['osv'], severity: v.severity?.toLowerCase() ?? 'unknown', epss: scores.length ? Math.max(...scores) : null,
-        fixedIn: fixFor(p.version, p.name, v.affected), summary: v.summary, url: `https://osv.dev/vulnerability/${encodeURIComponent(v.id)}`,
+        fixedIn: fixFor(p.version, p.name, v.affected, p.ecosystem), summary: v.summary, url: `https://osv.dev/vulnerability/${encodeURIComponent(v.id)}`,
       };
     }));
-    const uses = p.via.map((dep) => usage.get(dep));
+    const uses = p.via.map((dep) => usage[p.ecosystem].get(dep));
     const packageUsage = uses.includes('imported') ? 'imported' : uses.includes('unknown') || !uses.length ? 'unknown' : 'not-found';
-    const target = advisories.map((a) => a.fixedIn).filter(Boolean).sort(semver.rcompare)[0] ?? null;
-    const finding = { ...p, usage: packageUsage, advisories, target, ...rank({ dev: p.dev, usage: packageUsage, advisories }) };
+    const target = advisories.map((a) => a.fixedIn).filter(Boolean).sort(VERSIONS[p.ecosystem].compare).at(-1) ?? null;
+    const finding = { ...p, index: packages.indexOf(p), usage: packageUsage, advisories, target, ...rank({ dev: p.dev, usage: packageUsage, advisories }) };
     return { ...finding, fix: fixStep(finding) };
   });
 
   const groups = groupFindings(findings);
   const result = {
-    repo: `${target.owner}/${target.repo}`, lockfile: lockfile.path, scannedAt: new Date().toISOString(),
-    packages: packages.length, unchecked: unchecked.length, vulnerable: findings.length,
+    repo: `${target.owner}/${target.repo}`, lockfiles: locks.map((l) => l.path), scannedAt: new Date().toISOString(),
+    packages: packages.length, unchecked: unchecked.length, skipped, vulnerable: findings.length,
     advisories: findings.reduce((n, f) => n + f.advisories.length, 0), groups, notes,
   };
   // The ranking is final here. Write-ups only add links, so do not make people wait for them.

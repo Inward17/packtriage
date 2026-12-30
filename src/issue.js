@@ -1,6 +1,6 @@
 import { request } from './repo.js';
 
-const marker = (title) => `patchfirst:${title}`;
+const marker = (group) => `whichbump:${group.id}`;
 // A zero-width space after @ stops GitHub from notifying people named in advisory text.
 const safe = (text) => String(text).replace(/@(?=[A-Za-z0-9])/g, '@\u200b').replace(/[<>]/g, '').replace(/[\[\]|`]/g, '\\$&');
 const code = (text) => `\`${String(text).replace(/`/g, '')}\``;
@@ -17,7 +17,7 @@ export function draftIssue(group) {
       .sort((a, b) => (b.epss ?? 0) - (a.epss ?? 0)).slice(0, 8)
       .map((a) => `- [${a.ids[0]}](${a.url}) (${a.severity}): ${safe(a.summary)}`),
     '', 'Scan again after upgrading to confirm nothing is left.',
-    '', `<!-- ${marker(group.title)} -->`,
+    '', `<!-- ${marker(group)} -->`,
   ];
   return { title: `Upgrade ${group.title} to fix known vulnerabilities`, body: lines.join('\n') };
 }
@@ -42,6 +42,6 @@ export async function findExisting(repo, group, router) {
       return { checked: false, existing: null, source: null };
     }
   }
-  const match = issues.find((i) => i.body.includes(`<!-- ${marker(group.title)} -->`));
+  const match = issues.find((i) => i.body.includes(`<!-- ${marker(group)} -->`));
   return { checked: true, existing: match?.url ?? null, source };
 }

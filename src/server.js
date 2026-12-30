@@ -9,7 +9,7 @@ import { scan } from './scan.js';
 const PORT = Number(process.env.PORT) || 4310;
 const HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
 const page = await readFile(new URL('../public/index.html', import.meta.url));
-const simulateDown = process.env.PATCHFIRST_SIMULATE_DOWN?.split(',') ?? [];
+const simulateDown = process.env.WHICHBUMP_SIMULATE_DOWN?.split(',') ?? [];
 
 // Latest result per repo, so drafting an issue uses exactly what was shown.
 const results = new Map();
@@ -55,7 +55,7 @@ async function handleScan(url, res) {
 
 async function handleIssue(url, res) {
   const repo = url.searchParams.get('repo');
-  const group = results.get(repo)?.groups.find((g) => g.title === url.searchParams.get('group'));
+  const group = results.get(repo)?.groups.find((g) => g.id === url.searchParams.get('group'));
   if (!group) throw new CallError('Scan this repo again first', { status: 404 });
   const calls = [];
   const lookup = await withRouter((entry) => calls.push(entry), (router) => findExisting(repo, group, router));
@@ -69,7 +69,7 @@ createServer(async (req, res) => {
     // Other websites must not be able to spend the user's Produck credits.
     const site = req.headers['sec-fetch-site'];
     const foreign = !HOSTS.has(req.headers.host) || (url.pathname.startsWith('/api/') && site && site !== 'same-origin');
-    if (foreign) return json(res, 403, { message: 'Open PatchFirst from this computer' });
+    if (foreign) return json(res, 403, { message: 'Open WhichBump from this computer' });
     if (req.method !== 'GET') return json(res, 405, { message: 'Not allowed' });
     if (url.pathname === '/') {
       res.writeHead(200, {
@@ -86,4 +86,4 @@ createServer(async (req, res) => {
     if (!res.headersSent) json(res, error.status >= 400 ? error.status : 500, { message: error.message });
     else res.end();
   }
-}).listen(PORT, '127.0.0.1', () => console.log(`PatchFirst is running at http://localhost:${PORT}`));
+}).listen(PORT, '127.0.0.1', () => console.log(`WhichBump is running at http://localhost:${PORT}`));

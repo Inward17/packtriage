@@ -58,14 +58,15 @@ test('groups packages under the dependency that brings them in', () => {
   const f = (name, tier, via, direct = false) => ({ name, tier, via, direct, severity: 'high', epss: 0 });
   const groups = groupFindings([f('q', 'fix-now', ['a']), f('a', 'schedule', ['a'], true), f('m', 'watch', ['d'])]);
   assert.deepEqual(groups.map((g) => [g.title, g.tier, g.findings.length]), [['a', 'fix-now', 2], ['d', 'watch', 1]]);
+  assert.equal(groupFindings([f('shared', 'watch', ['a', 'b', 'c', 'd'])])[0].title, 'shared');
 });
 
 test('issue drafts cannot notify people or inject markup', () => {
-  const draft = draftIssue({ title: 'a', findings: [{ name: 'a', version: '1.0.0', fix: 'npm install a@2.0.0', reasons: ['r'],
+  const draft = draftIssue({ id: 'npm:a', title: 'a', findings: [{ name: 'a', version: '1.0.0', fix: 'npm install a@2.0.0', reasons: ['r'],
     advisories: [{ ids: ['GHSA-1'], url: 'https://osv.dev/x', severity: 'high', epss: 1, summary: '@someone <img src=x> [l](http://e)' }] }] });
   assert.ok(!draft.body.includes('@someone'));
   assert.ok(!draft.body.includes('<img'));
   assert.ok(!draft.body.includes(' [l](http'));
-  assert.ok(draft.body.includes('<!-- patchfirst:a -->'));
+  assert.ok(draft.body.includes('<!-- whichbump:npm:a -->'));
   assert.equal(new URL(issueUrl('o/r', draft)).searchParams.get('body'), draft.body);
 });

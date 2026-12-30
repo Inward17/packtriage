@@ -1,11 +1,14 @@
 import { gunzipSync } from 'node:zlib';
+import { chooseLocks } from './managers.js';
 import { CallError, withRetry } from './retry.js';
 
 const MAX_DOWNLOAD = 60 * 1024 * 1024;
 const MAX_UNPACKED = 400 * 1024 * 1024;
 const SOURCE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro)$/;
-const SKIP = /(?:^|\/)(?:node_modules|dist|build|vendor|\.yarn)\//;
-const TEST = /(?:^|\/)(?:tests?|__tests__|__mocks__|spec|e2e|examples?|benchmarks?)\/|\.(?:test|spec)\.[^/]+$/;
+const SKIP = /(?:^|\/)(?:node_modules|dist|build|vendor|\.yarn|\.?venv|site-packages)\//;
+const LOCKFILE = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|uv\.lock|poetry\.lock|Pipfile\.lock|requirements[\w.-]*\.(?:txt|lock)|requirements\/[^/]+\.(?:txt|lock))$/;
+const FILES = 'package-lock.json, pnpm-lock.yaml, yarn.lock, uv.lock, poetry.lock, Pipfile.lock and requirements.txt';
+const TEST = /(?:^|\/)(?:tests?|__tests__|__mocks__|spec|e2e|examples?|benchmarks?)\/|\.(?:test|spec)\.[^/]+$|(?:^|\/)(?:test_[^/]*|[^/]*_test|conftest)\.py$/;
 
 export function parseRepo(input) {
   const match = /^(?:https?:\/\/(?:www\.)?github\.com\/)?([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9._-]{1,100}?)(?:\.git)?(?:[/?#].*)?$/.exec(String(input).trim());
@@ -17,7 +20,7 @@ export function parseRepo(input) {
 export async function request(url, options = {}) {
   let response;
   try {
-    response = await fetch(url, { signal: AbortSignal.timeout(60_000), headers: { 'User-Agent': 'patchfirst' }, ...options });
+    response = await fetch(url, { signal: AbortSignal.timeout(60_000), headers: { 'User-Agent': 'whichbump' }, ...options });
   } catch (error) {
     throw new CallError(`Could not reach ${new URL(url).host}`, { cause: error });
   }
@@ -57,14 +60,14 @@ export function* untar(buffer) {
   }
 }
 
-/** Download a public repo and return its lockfile and shipped source. */
+/** Download a public repo and return its lockfiles and shipped source. */
 export async function loadRepo({ owner, repo }, retry) {
   const archive = await withRetry(async () => {
     let response;
     try {
       response = await request(`https://codeload.github.com/${owner}/${repo}/tar.gz/HEAD`);
     } catch (error) {
-      if (error.status === 404) throw new CallError(`${owner}/${repo} was not found, or it is private. PatchFirst reads public repos only`, { status: 404 });
+      if (error.status === 404) throw new CallError(`${owner}/${repo} was not found, or it is private. WhichBump reads public repos only`, { status: 404 });
       throw error;
     }
     const chunks = [];
@@ -86,24 +89,21 @@ export async function loadRepo({ owner, repo }, retry) {
 
   const lockfiles = [];
   const sources = [];
+  const python = [];
   const manifests = [];
-  let otherLock = null;
   for (const file of untar(tar)) {
     const path = file.path.slice(file.path.indexOf('/') + 1);
     if (SKIP.test(path)) continue;
-    const name = path.slice(path.lastIndexOf('/') + 1);
-    if (name === 'package-lock.json') lockfiles.push({ path, text: file.text() });
-    else if (name === 'package.json') manifests.push(file.text());
-    else if (name === 'yarn.lock' || name === 'pnpm-lock.yaml') otherLock ??= name;
-    else if (SOURCE.test(path) && !TEST.test(path)) sources.push(file.text());
+    if (LOCKFILE.test(path)) lockfiles.push({ path, text: file.text() });
+    else if (/(?:^|\/)(?:package\.json|pyproject\.toml)$/.test(path)) manifests.push({ path, text: file.text() });
+    else if (TEST.test(path)) continue;
+    else if (path.endsWith('.py')) python.push(file.text());
+    else if (SOURCE.test(path)) sources.push(file.text());
   }
-  lockfiles.sort((a, b) => a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path));
   if (!lockfiles.length) {
-    throw new CallError(otherLock
-      ? `This repo uses ${otherLock}. PatchFirst reads package-lock.json only`
-      : 'No package-lock.json in this repo, so installed versions are unknown', { status: 422 });
+    throw new CallError(`No lockfile in this repo, so installed versions are unknown. Create one (for example with npm install or uv lock), commit it, and scan again. WhichBump reads ${FILES}`, { status: 422 });
   }
-  return { lockfile: lockfiles[0], otherLockfiles: lockfiles.slice(1).map((l) => l.path), sources, manifests };
+  return { ...chooseLocks(lockfiles, manifests), sources, python, manifests: manifests.filter((m) => m.path.endsWith('.json')).map((m) => m.text) };
 }
 
 const packageOf = (specifier) => specifier.split('/').slice(0, specifier.startsWith('@') ? 2 : 1).join('/');

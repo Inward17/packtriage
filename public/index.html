@@ -3,7 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PatchFirst</title>
+<title>WhichBump</title>
+<script>
+// Runs before the first paint, so the page never flashes the wrong theme.
+const savedTheme = () => { try { return localStorage.getItem('theme') ?? ''; } catch { return ''; } };
+document.documentElement.style.colorScheme = savedTheme();
+</script>
 <style>
 :root {
   color-scheme: light dark;
@@ -47,6 +52,8 @@ input::placeholder { color: var(--soft); opacity: 1; }
 button, .button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--act); color: var(--act-ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; transition: background-color .15s, opacity .15s; }
 button:hover, .button:hover { background: color-mix(in srgb, var(--act) 86%, var(--ink)); }
 button:disabled { opacity: .6; cursor: default; }
+select { height: 44px; font: inherit; padding: 0 8px; border: 0; border-radius: 8px; background: rgb(255 255 255 / .12); color: #fff; cursor: pointer; }
+select option { background: var(--panel); color: var(--ink); }
 .bar button { background: #fff; color: #14284d; }
 .bar button:hover { background: #dfe7f7; }
 .plain { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
@@ -57,12 +64,13 @@ main.busy { display: grid; grid-template-columns: minmax(0, 1fr) 304px; gap: 48p
 h1 { font-size: clamp(1.75rem, 1.2rem + 2vw, 2.5rem); line-height: 1.12; letter-spacing: -.01em; }
 .lead { color: var(--soft); margin-top: 8px; max-width: 65ch; }
 #start { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 40px 80px; padding-block: 24px; }
+#start button { margin-top: 24px; }
 #start dl { margin: 0; align-self: center; }
 #start dt { font: 600 1.25rem/1.3 var(--sign); }
 #start dt i { display: inline-block; width: 16px; height: 16px; border-radius: 2px; margin-right: 10px; vertical-align: -1px; }
 #start dd { margin: 4px 0 0 26px; color: var(--soft); max-width: 44ch; }
 #start dd + dt { margin-top: 24px; }
-#start .lead { margin-block: 16px 24px; font-size: 1.0625rem; }
+#start .lead { margin-block: 16px 0; font-size: 1.0625rem; }
 #error { border: 1px solid var(--now); border-radius: 8px; padding: 12px 16px; margin-bottom: 24px; background: var(--panel); max-width: 80ch; }
 .note { color: var(--soft); margin-top: 12px; max-width: 80ch; }
 
@@ -80,6 +88,8 @@ i.schedule { background: var(--schedule); }
 i.watch { background: var(--watch); }
 i.unchecked { background: transparent !important; box-shadow: inset 0 0 0 1px var(--soft); }
 #field.focus i:not(.on) { opacity: .25; }
+#caption { font-size: .875rem; max-width: none; }
+#caption:empty { display: none; }
 #legend { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 12px; padding: 0; list-style: none; font-size: .875rem; color: var(--soft); min-height: 1.5em; }
 #legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
 
@@ -130,7 +140,9 @@ dialog pre { margin: 0 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; m
 @media (max-width: 600px) {
   .bar > div, main { padding-inline: 16px; }
   form { flex-wrap: wrap; flex-basis: 100%; }
-  label { flex-basis: 100%; }
+  form label { flex-basis: 100%; }
+  .bar > div { justify-content: space-between; }
+  form { order: 1; }
   main { padding-block: 24px 56px; }
   .list > li { padding: 16px; grid-template-columns: minmax(0, 1fr); }
   .draft { order: 1; justify-self: start; }
@@ -141,20 +153,25 @@ dialog pre { margin: 0 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; m
 </head>
 <body>
 <header class="bar"><div>
-  <span class="name">PatchFirst</span>
+  <span class="name">WhichBump</span>
   <form id="form">
     <label for="repo">Public GitHub repo</label>
     <input id="repo" placeholder="owner/name" autocomplete="off" autocapitalize="off" spellcheck="false" required>
     <button id="go">Scan repo</button>
   </form>
+  <span class="theme">
+    <label for="theme">Theme</label>
+    <select id="theme"><option value="">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+  </span>
 </div></header>
 <main id="main">
   <div>
     <p id="error" role="alert" hidden></p>
     <section id="start">
       <div>
-      <h1>Find out which vulnerable npm packages to fix first</h1>
-      <p class="lead">PatchFirst checks every package in your lockfile for known vulnerabilities, sees which ones your code really uses, and turns the alerts into a short list of upgrades. It never posts to GitHub.</p>
+      <h1>Find out which vulnerable packages to fix first</h1>
+      <p class="lead">WhichBump checks every package in your lockfile for known vulnerabilities, sees which ones your code really uses, and turns the alerts into a short list of upgrades. It never posts to GitHub.</p>
+      <p class="lead">Works with npm, pnpm, Yarn, uv, Poetry, Pipenv and pip.</p>
       <button id="demo" type="button">Scan the demo app</button>
       </div>
       <dl>
@@ -167,6 +184,7 @@ dialog pre { margin: 0 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; m
       <h1 id="title"></h1>
       <p id="status" class="lead" role="status"></p>
       <div id="field" role="img"></div>
+      <p id="caption" class="lead"></p>
       <ul id="legend"></ul>
       <div id="result"></div>
     </section>
@@ -201,7 +219,7 @@ const TIERS = {
 };
 const PROVIDERS = { produck: 'Route search', osv: 'OSV', tavily: 'Tavily', exa: 'Exa', github: 'GitHub' };
 
-let cells = new Map();
+let cells = [];
 let calls = 0;
 
 function showError(message) {
@@ -223,24 +241,26 @@ function logCall(c) {
   $('log').scrollTop = $('log').scrollHeight;
 }
 
-function startField(packages) {
-  cells = new Map(packages.map((name) => [name, el('i', { title: name })]));
+function startField(packages, lockfiles) {
+  cells = packages.map((name) => el('i', { title: name }));
+  $('caption').textContent = `Each square is one package installed by ${lockfiles.join(' and ')}. Point at a square for its name.`;
   $('field').className = `checking${packages.length > 2500 ? ' huge' : packages.length > 600 ? ' many' : ''}`;
   $('field').ariaLabel = `${plural(packages.length, 'package')} being checked`;
-  $('field').replaceChildren(...cells.values());
+  $('field').replaceChildren(...cells);
 }
 
 function drawLegend() {
   const names = { 'fix-now': 'fix now', schedule: 'schedule', watch: 'watch', vulnerable: 'vulnerable', clean: 'no known vulnerability', unchecked: 'not checked' };
-  const counts = Object.groupBy(cells.values(), (cell) => cell.classList[0] ?? 'waiting');
+  const counts = Object.groupBy(cells, (cell) => cell.classList[0] ?? 'waiting');
   const shown = Object.keys(names).filter((key) => counts[key]);
   $('legend').replaceChildren(...shown.map((key) => el('li', {}, el('i', { className: key }), `${counts[key].length} ${names[key]}`)));
-  if (!counts.waiting) $('field').ariaLabel = `${plural(cells.size, 'package')}: ${shown.map((key) => `${counts[key].length} ${names[key]}`).join(', ')}`;
+  if (!counts.waiting) $('field').ariaLabel = `${plural(cells.length, 'package')}: ${shown.map((key) => `${counts[key].length} ${names[key]}`).join(', ')}`;
 }
 
+const COMMAND = /^(?:npm|pnpm|yarn|uv|poetry|pipenv) /;
 function commandsFor(g) {
   const fixes = [...g.findings].sort((a, b) => b.direct - a.direct).map((f) => f.fix);
-  return [...new Set(fixes.filter((fix) => fix.startsWith('npm ')))].map((fix) => {
+  return [...new Set(fixes.filter((fix) => COMMAND.test(fix)))].map((fix) => {
     const [command, note] = fix.split('  (');
     return { command, note: note?.replace(/\)$/, '') };
   });
@@ -250,6 +270,8 @@ function fixBlock(g) {
   const commands = commandsFor(g);
   if (!commands.length) {
     const blocked = g.findings.some((f) => f.fix.startsWith('Upgrade'));
+    const steps = [...new Set(g.findings.map((f) => f.fix).filter((fix) => /^(?:Set|Delete) /.test(fix)))];
+    if (steps.length) return el('div', {}, ...steps.map((step) => el('p', {}, `${step.replace(/ {2}\((.)(.*)\)$/, (_, first, rest) => `. ${first.toUpperCase()}${rest}`)}.`)));
     return el('p', {}, blocked ? `Upgrade ${g.title}. The installed version does not accept the fixed packages.` : 'No fixed version yet.');
   }
   const copy = el('button', { type: 'button', className: 'plain', ariaLabel: `Copy commands for ${g.title}` }, 'Copy');
@@ -275,19 +297,19 @@ function writeUps(g, searching) {
 }
 
 function upgrade(repo, g, searching, open) {
-  const button = el('button', { type: 'button', className: 'draft', onclick: () => draft(repo, g.title, button) }, 'Draft issue');
+  const button = el('button', { type: 'button', className: 'draft', onclick: () => draft(repo, g.id, button) }, 'Draft issue');
   if (g.tier !== 'fix-now') button.classList.add('plain');
-  const own = g.findings.map((f) => cells.get(`${f.name}@${f.version}`)).filter(Boolean);
+  const own = g.findings.map((f) => cells[f.index]);
   const focus = (on) => () => {
     $('field').classList.toggle('focus', on);
     own.forEach((cell) => cell.classList.toggle('on', on));
   };
-  return el('li', { onmouseenter: focus(true), onmouseleave: focus(false) },
+  return el('li', { id: g.id, onmouseenter: focus(true), onmouseleave: focus(false) },
     el('div', { className: 'head' }, el('h3', {}, g.title), el('p', { className: 'why' }, `${g.findings[0].reasons.join('. ')}.`)),
     button,
     fixBlock(g),
     writeUps(g, searching),
-    el('details', { open: open.has(g.title) }, el('summary', {}, `${plural(g.findings.length, 'vulnerable package')}`),
+    el('details', { open: open.has(g.id) }, el('summary', {}, `${plural(g.findings.length, 'vulnerable package')}`),
       el('div', { className: 'scroll' }, el('table', {},
         el('thead', {}, el('tr', {}, el('th', {}, 'Installed'), el('th', {}, 'How to fix'), el('th', {}, 'Advisories'))),
         el('tbody', {}, ...g.findings.map((f) => el('tr', {},
@@ -298,7 +320,7 @@ function upgrade(repo, g, searching, open) {
 function headline(r) {
   const now = r.groups.filter((g) => g.tier === 'fix-now');
   if (!r.vulnerable) {
-    return r.unchecked
+    return r.unchecked || r.skipped
       ? ['Nothing found so far', `No known vulnerabilities in the ${r.packages - r.unchecked} packages that could be checked in ${r.repo}.`]
       : ['No known vulnerabilities', `All ${plural(r.packages, 'package')} in ${r.repo} were checked.`];
   }
@@ -309,15 +331,15 @@ function headline(r) {
 
 function show(r, searching = false) {
   // The same result arrives again once write-ups are in, so keep what the reader opened.
-  const open = new Set([...$('result').querySelectorAll('details[open]')].map((d) => d.closest('li').querySelector('h3').textContent));
+  const open = new Set([...$('result').querySelectorAll('details[open]')].map((d) => d.closest('.list > li').id));
   const [title, status] = headline(r);
   $('title').textContent = title;
   $('status').textContent = status;
   $('field').classList.remove('checking', 'focus');
   for (const g of r.groups) {
     for (const f of g.findings) {
-      const cell = cells.get(`${f.name}@${f.version}`);
-      if (cell && !cell.classList.contains('unchecked')) cell.className = g.tier;
+      const cell = cells[f.index];
+      if (!cell.classList.contains('unchecked')) cell.className = g.tier;
     }
   }
   drawLegend();
@@ -357,20 +379,24 @@ async function draft(repo, group, button) {
   }
 }
 
-function onProgress({ text, packages, checked, result }) {
+function onProgress({ text, packages, lockfiles, checked, result }) {
   $('status').textContent = text;
-  if (packages) startField(packages);
+  if (packages) startField(packages, lockfiles);
   if (checked) {
-    const list = [...cells.values()];
-    for (const [i, state] of checked) list[i].className = state;
+    for (const [i, state] of checked) cells[i].className = state;
     drawLegend();
   }
   if (result) show(result, true);
 }
 
+$('theme').value = savedTheme();
+$('theme').onchange = () => {
+  document.documentElement.style.colorScheme = $('theme').value;
+  try { localStorage.setItem('theme', $('theme').value); } catch { /* Private window: the choice lasts until the page closes. */ }
+};
 $('dialog-close').onclick = () => $('dialog').close();
 $('demo').onclick = () => {
-  $('repo').value = 'Inward17/patchfirst-demo';
+  $('repo').value = 'Inward17/whichbump-demo';
   $('form').requestSubmit();
 };
 $('form').onsubmit = async (event) => {
@@ -383,6 +409,7 @@ $('form').onsubmit = async (event) => {
   $('main').className = 'busy';
   $('field').replaceChildren();
   $('legend').replaceChildren();
+  $('caption').textContent = '';
   $('result').replaceChildren();
   $('log').replaceChildren();
   $('total').textContent = '';
@@ -413,7 +440,7 @@ $('form').onsubmit = async (event) => {
     if (!finished) throw new Error('The scan stopped early. Run it again');
     $('total').textContent = `${plural(calls, 'call')}, scan took ${seconds(Date.now() - started)}`;
   } catch (error) {
-    showError(error instanceof TypeError && /fetch|network/i.test(error.message) ? 'PatchFirst is not running. Start it with npm start' : error.message);
+    showError(error instanceof TypeError && /fetch|network/i.test(error.message) ? 'WhichBump is not running. Start it with npm start' : error.message);
     $('field').classList.remove('checking');
     // A ranking that already arrived is still good.
     if (!$('result').childElementCount) {
