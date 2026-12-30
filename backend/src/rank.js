@@ -10,8 +10,11 @@ const level = (severity) => SEVERITY[severity?.toLowerCase()] ?? 0;
 const weight = ({ score, severity }) => score ?? [0, 1, 40, 70, 90][level(severity)];
 export const bySeverity = (a, b) => weight(b) - weight(a) || (b.epss ?? 0) - (a.epss ?? 0);
 
-/** Merge advisories for one package that share any ID (GHSA, CVE), across sources. */
-export function mergeAdvisories(advisories) {
+const highest = (a, b, compare) => (a == null ? b ?? null : b == null || compare(a, b) >= 0 ? a : b);
+const byNumber = (a, b) => a - b;
+
+/** Merge advisories for one package that share any ID (GHSA, CVE), across sources. `compare` orders two versions. */
+export function mergeAdvisories(advisories, compare) {
   const merged = [];
   for (const advisory of advisories) {
     let current = { ...advisory, ids: [...advisory.ids], sources: [...advisory.sources] };
@@ -22,10 +25,11 @@ export function mergeAdvisories(advisories) {
         ids: [...new Set([...other.ids, ...current.ids])],
         sources: [...new Set([...other.sources, ...current.sources])],
         severity: level(other.severity) >= level(current.severity) ? other.severity : current.severity,
-        score: Math.max(other.score ?? -1, current.score ?? -1) < 0 ? null : Math.max(other.score ?? -1, current.score ?? -1),
+        score: highest(other.score, current.score, byNumber),
         cwes: [...new Set([...(other.cwes ?? []), ...(current.cwes ?? [])])],
-        epss: other.epss ?? current.epss ?? null,
-        fixedIn: other.fixedIn ?? current.fixedIn ?? null,
+        epss: highest(other.epss, current.epss, byNumber),
+        // Sources can name different fixes. The highest one satisfies them all.
+        fixedIn: highest(other.fixedIn, current.fixedIn, compare),
         summary: other.summary || current.summary,
         url: other.url || current.url,
       };

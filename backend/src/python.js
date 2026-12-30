@@ -85,7 +85,8 @@ export function parseUv({ text }) {
     return [...(entry.dependencies ?? []), ...optional(entry)].flatMap(ids).map((child) => [child, null]);
   };
   const local = (p) => own(p) || p.source?.directory !== undefined || p.source?.path !== undefined || p.source?.git !== undefined;
-  return trace({ nodes, roots, next }).filter((p) => !local(nodes.get(`${p.name}@${p.version}`).entry));
+  const groupOf = new Map(packages.filter(own).flatMap((p) => Object.entries(p['dev-dependencies'] ?? {}).flatMap(([group, deps]) => deps.map((d) => [d.name, group]))));
+  return trace({ nodes, roots, next }).map((p) => (p.dev && groupOf.has(p.name) ? { ...p, group: groupOf.get(p.name) } : p)).filter((p) => !local(nodes.get(`${p.name}@${p.version}`).entry));
 }
 
 export function parsePoetry({ text, manifests }) {
@@ -111,6 +112,9 @@ export function parsePoetry({ text, manifests }) {
     ...groups,
   ].flatMap(([names, ships]) => names.map(pypiName).flatMap((name) => (byName.get(name) ?? []).map((id) => ({ label: name, id, ships }))));
   const range = (spec) => (typeof spec === 'string' ? spec : Array.isArray(spec) ? null : spec?.version ?? null);
+  const groupOf = new Map([...Object.entries(project['dependency-groups'] ?? {}).map(([name, list]) => [name, list.filter((d) => typeof d === 'string').map(requirementName)]),
+    ...Object.entries(poetry.group ?? {}).map(([name, g]) => [name, Object.keys(g.dependencies ?? {}).map(pypiName)])]
+    .flatMap(([name, list]) => list.map((dep) => [dep, name])));
   return trace({
     nodes, roots,
     next: (id) => Object.entries(nodes.get(id).entry.dependencies ?? {}).flatMap(([name, spec]) => {
@@ -119,7 +123,7 @@ export function parsePoetry({ text, manifests }) {
       const fits = all.filter((child) => !accepted || !pep440.valid(nodes.get(child).version) || pep440.satisfies(nodes.get(child).version, accepted) !== false);
       return (fits.length ? fits : all).map((child) => [child, accepted]);
     }),
-  });
+  }).map((p) => (p.dev && groupOf.has(p.name) ? { ...p, group: groupOf.get(p.name) } : p));
 }
 
 const flat = (name, version, dev) => ({ name: pypiName(name), version, dev, direct: true, via: [pypiName(name)], requiredBy: [] });
@@ -207,8 +211,13 @@ export function findPythonUsage(names, sources) {
   const imported = new Set();
   for (const text of sources) {
     for (const [, from, list] of text.matchAll(/^[ \t]*(?:from[ \t]+([\w.]+)[ \t]+import\b|import[ \t]+([^\n#;]+))/gm)) {
-      for (const item of (from ?? list).split(',')) imported.add(item.trim().split(/[.\s]/)[0].toLowerCase());
+      for (const item of (from ?? list).split(',')) {
+        const path = item.trim().split(/\s/)[0].toLowerCase().split('.');
+        path.forEach((_, i) => imported.add(path.slice(0, i + 1).join('.')));
+      }
     }
   }
-  return new Map(names.map((name) => [name, imported.has(MODULES[name] ?? name.replace(/-/g, '_')) ? 'imported' : 'unknown']));
+  // zope.interface and ruamel.yaml are imported by their dotted name.
+  const used = (name) => imported.has(MODULES[name] ?? name.replace(/-/g, '_')) || (name.includes('-') && imported.has(name.replace(/-/g, '.')));
+  return new Map(names.map((name) => [name, used(name) ? 'imported' : 'unknown']));
 }

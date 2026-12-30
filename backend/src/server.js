@@ -9,12 +9,18 @@ import { scan } from './scan.js';
 const PORT = Number(process.env.PORT) || 4310;
 // Docker sets HOST, because a container cannot be reached on its own 127.0.0.1.
 const HOST = process.env.HOST === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1';
-const HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
+// Any port, because Docker can publish this one under another number.
+const LOCAL = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/;
 const page = await readFile(new URL('../../frontend/index.html', import.meta.url));
 const simulateDown = process.env.PACKTRIAGE_SIMULATE_DOWN?.split(',') ?? [];
 
 // Latest result per repo, so drafting an issue uses exactly what was shown.
 const results = new Map();
+const remember = (result) => {
+  results.delete(result.repo);
+  results.set(result.repo, result);
+  if (results.size > 20) results.delete(results.keys().next().value);
+};
 const routes = {};
 let scanning = false;
 
@@ -49,10 +55,10 @@ async function handleScan(url, res) {
   try {
     const result = await Promise.race([aborted, withRouter((entry) => send('call', entry), (router) =>
       scan(target, { router, progress: (text, extra) => {
-        if (extra?.result) results.set(extra.result.repo, extra.result);
+        if (extra?.result) remember(extra.result);
         send('progress', { text, ...extra });
       } }), { signal, aborted })]);
-    results.set(result.repo, result);
+    remember(result);
     send('result', result);
   } catch (error) {
     if (!(error instanceof CallError) && !signal.aborted) console.error(error);
@@ -78,7 +84,7 @@ createServer(async (req, res) => {
     const url = new URL(req.url, `http://localhost:${PORT}`);
     // Other websites must not be able to spend the user's Produck credits.
     const site = req.headers['sec-fetch-site'];
-    const foreign = !HOSTS.has(req.headers.host) || (url.pathname.startsWith('/api/') && site && site !== 'same-origin');
+    const foreign = !LOCAL.test(req.headers.host) || (url.pathname.startsWith('/api/') && site !== 'same-origin');
     if (foreign) return json(res, 403, { message: 'Open PackTriage from this computer' });
     if (req.method !== 'GET') return json(res, 405, { message: 'Not allowed' });
     if (url.pathname === '/') {

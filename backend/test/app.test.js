@@ -1,0 +1,120 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { get } from 'node:http';
+import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
+import { draftIssue, findExisting, issueUrl } from '../src/issue.js';
+import { MANAGERS } from '../src/managers.js';
+import { findPythonUsage, pep440 } from '../src/python.js';
+import { mergeAdvisories } from '../src/rank.js';
+import { findUsage } from '../src/repo.js';
+import { fixStep, scan } from '../src/scan.js';
+
+const entry = (path, text) => {
+  const head = Buffer.alloc(512);
+  head.write(`repo-HEAD/${path}`);
+  head.write(Buffer.byteLength(text).toString(8).padStart(11, '0'), 124);
+  head.write('0', 156);
+  const body = Buffer.alloc(Math.ceil(Buffer.byteLength(text) / 512) * 512);
+  body.write(text);
+  return Buffer.concat([head, body]);
+};
+const archive = (files) => gzipSync(Buffer.concat([...Object.entries(files).map(([p, t]) => entry(p, t)), Buffer.alloc(1024)]));
+
+const vuln = (id, name, fixed, extra = {}) => ({
+  id, aliases: [], summary: `${id} summary`, severity: 'HIGH', vectors: [], cwes: ['CWE-79'],
+  affected: [{ ecosystem: 'npm', name, ranges: [[{ introduced: '0' }, { fixed }]] }], ...extra,
+});
+const lock = (packages, dependencies) => JSON.stringify({
+  lockfileVersion: 3, packages: { '': { dependencies }, ...Object.fromEntries(packages.map(([n, version]) => [`node_modules/${n}`, { version }])) },
+});
+
+test('scans a repo from download to ranking, and keeps going when parts of it fail', async (t) => {
+  const files = {
+    'package.json': '{"dependencies":{"part-a":"1","part-b":"1","part-c":"1"}}',
+    'package-lock.json': lock([['part-a', '1.0.0'], ['part-b', '1.0.0'], ['part-c', '1.0.0']], { 'part-a': '1', 'part-b': '1', 'part-c': '1' }),
+    'examples/package-lock.json': lock([['ignored', '1.0.0']], { ignored: '1' }),
+    'src/index.js': "import 'part-a';",
+  };
+  t.mock.method(globalThis, 'fetch', async (url) => (String(url).includes('codeload') ? new Response(archive(files)) : new Response('', { status: 400 })));
+  const router = {
+    routes: async () => ({}),
+    callMany: async (need, calls) => calls.map(({ body }) => {
+      if (need !== 'vulnerabilities') return { ok: false, status: 503 };
+      if (body.package.name === 'part-c') return { ok: false, status: 503 };
+      // part-a has a second page, and that page never arrives.
+      if (body.page_token) return { ok: false, status: 503 };
+      if (body.package.name === 'part-a') return { ok: true, data: { next: 'p2', vulns: [vuln('CVE-2020-1', 'part-a', '1.2.0')] } };
+      return { ok: true, data: { next: null, vulns: [] } };
+    }),
+  };
+  const result = await scan({ owner: 'o', repo: 'r' }, { router });
+  assert.deepEqual([result.packages, result.vulnerable, result.unchecked], [3, 1, 1]);
+  assert.deepEqual(result.groups.map((g) => [g.title, g.tier, g.findings[0].fix]), [['part-a', 'fix-now', 'npm install part-a@1']]);
+  const notes = result.notes.join('\n');
+  assert.match(notes, /1 packages could not be checked: part-c/);
+  assert.match(notes, /more advisories than shown for part-a/);
+  assert.match(notes, /Exploit likelihood is unavailable/);
+  assert.match(notes, /Web search is unavailable/);
+  assert.doesNotMatch(notes, /examples/);
+});
+
+test('a total outage is an expected error, not a clean result', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(archive({ 'package-lock.json': lock([['out-a', '1.0.0']], { 'out-a': '1' }) })));
+  const router = { routes: async () => ({}), callMany: async (_, calls) => calls.map(() => ({ ok: false, status: 503 })) };
+  await assert.rejects(scan({ owner: 'o', repo: 'r' }, { router }), { name: 'CallError', status: 503 });
+});
+
+test('merged advisories keep the highest fix and exploit likelihood', () => {
+  const adv = (over) => ({ ids: ['CVE-1'], sources: ['osv'], severity: 'high', score: null, cwes: [], summary: 's', url: 'u', ...over });
+  const [merged] = mergeAdvisories([adv({ fixedIn: '2.0.9', epss: 0.1 }), adv({ fixedIn: '2.0.10', epss: 0.7 })], pep440.compare);
+  assert.deepEqual([merged.fixedIn, merged.epss], ['2.0.10', 0.7]);
+});
+
+test('a drafted issue always fits in a GitHub link, and keeps its marker', () => {
+  const findings = Array.from({ length: 80 }, (_, i) => ({
+    name: `some-package-name-${i}`, version: '1.0.0', fix: `Upgrade parent-${i}@1.0.0 (it accepts only some-package-name-${i} ^1.0.0)`, reasons: ['r'],
+    advisories: [{ ids: [`GHSA-${i}`], url: `https://osv.dev/vulnerability/GHSA-${i}`, severity: 'high', score: 80, summary: 'x '.repeat(100), meaning: 'm' }],
+  }));
+  const draft = draftIssue({ id: 'npm:big', title: 'big', findings });
+  assert.ok(issueUrl('o/r', draft).length < 8000);
+  assert.match(draft.body, /and \d+ more/);
+  assert.match(draft.body, /<!-- packtriage:npm:big -->$/);
+});
+
+test('looks past the first 100 open issues for an earlier draft', async () => {
+  const page = (n, body = '') => Array.from({ length: n }, (_, i) => ({ url: `https://github.com/o/r/issues/${i}`, body }));
+  const router = { callMany: async (_, [{ query }]) => [{ ok: true, data: query.page === 1 ? page(100) : page(1, '<!-- packtriage:npm:a -->') }] };
+  assert.deepEqual(await findExisting('o/r', { id: 'npm:a' }, router), { checked: true, existing: 'https://github.com/o/r/issues/0', source: 'produck' });
+});
+
+test('a package is mentioned only by its whole name', () => {
+  const usage = findUsage(['ms', '@types/node', '@scope/cli'], ['const forms = 1;'], ['{"engines":{"node":">=22"},"scripts":{"start":"node x.js","build":"cli run"}}']);
+  assert.deepEqual([...usage.values()], ['not-found', 'not-found', 'unknown']);
+});
+
+test('finds Python packages imported by a dotted name', () => {
+  assert.deepEqual([...findPythonUsage(['zope-interface', 'ruamel-yaml', 'zope-event'], ['from zope.interface import x\nimport ruamel.yaml']).values()], ['imported', 'imported', 'unknown']);
+});
+
+test('Python fixes go to the group the package is in', () => {
+  const text = '[[package]]\nname = "sphinx"\nversion = "1.0"\n';
+  const manifests = [{ path: 'pyproject.toml', text: '[tool.poetry.group.docs.dependencies]\nSphinx = "*"\n' }];
+  const [sphinx] = MANAGERS.poetry.parse({ text, manifests });
+  assert.equal(fixStep({ ...sphinx, target: '1.2', manager: 'poetry' }), 'poetry add --group docs "sphinx>=1.2"');
+});
+
+test('the server answers only this computer and its own page', async (t) => {
+  const server = spawn(process.execPath, [fileURLToPath(new URL('../src/server.js', import.meta.url))], { env: { ...process.env, PORT: '43917', PRODUCK_API_KEY: '' } });
+  t.after(() => server.kill());
+  await new Promise((ready, fail) => { server.stdout.once('data', ready); server.once('exit', fail); });
+  const status = (path, headers) => new Promise((done, fail) => get({ port: 43917, host: '127.0.0.1', path, headers }, (res) => { res.resume(); done(res.statusCode); }).on('error', fail));
+  assert.equal(await status('/', { host: 'localhost:43917' }), 200);
+  assert.equal(await status('/', { host: 'localhost:8080' }), 200);
+  assert.equal(await status('/', { host: '[::1]:43917' }), 200);
+  for (const host of ['evil.example', 'localhost.evil.example', '127.0.0.1.evil.example:43917']) assert.equal(await status('/', { host }), 403);
+  assert.equal(await status('/api/issue', { host: 'localhost' }), 403);
+  assert.equal(await status('/api/issue', { host: 'localhost', 'sec-fetch-site': 'cross-site' }), 403);
+  assert.equal(await status('/api/issue', { host: 'localhost', 'sec-fetch-site': 'same-origin' }), 404);
+});

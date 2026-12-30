@@ -17,6 +17,14 @@ const NEEDS = {
 // Produck puts the wait in the reply text, not in a header.
 const waitFrom = (text) => Number(/retry_after_sec\w*\W+(\d+)/.exec(text)?.[1]) || null;
 
+function parse(text, name) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new CallError(`Produck ${name} sent a reply that is not JSON: ${text.slice(0, 200)}`, { status: 400 });
+  }
+}
+
 /** Open a Produck MCP session and return its two tools, search and execute. */
 export async function connect({ apiKey = process.env.PRODUCK_API_KEY, timeoutMs = 60_000 } = {}) {
   if (!apiKey) {
@@ -47,7 +55,7 @@ export async function connect({ apiKey = process.env.PRODUCK_API_KEY, timeoutMs 
     const text = (reply.content ?? []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
     // 400: the router ran and refused the code, so sending it again cannot help.
     if (reply.isError) throw new CallError(`Produck ${name} failed: ${text.slice(0, 300)}`, { status: 400 });
-    const data = reply.structuredContent ?? JSON.parse(text);
+    const data = reply.structuredContent ?? parse(text, name);
     if (data.error) throw new CallError(`Produck ${name} failed: ${JSON.stringify(data.error).slice(0, 300)}`, { status: 400 });
     return data.result;
   });
@@ -55,20 +63,16 @@ export async function connect({ apiKey = process.env.PRODUCK_API_KEY, timeoutMs 
   return { search: tool('search'), execute: tool('execute'), close: () => client.close() };
 }
 
-// GitHub reports an exhausted hourly quota as 403. Waiting seconds will not fix it.
-const isRateLimit = (r) => r.status === 429 || (r.status === 403 && /rate limit/i.test(r.message ?? ''));
-
 /**
  * Finds routes with `search` and calls them with `execute`.
  * `simulateDown` lists providers to treat as failing, for demos and tests.
  * Aborting `signal` stops any further calls.
- * Pass the same `routes` object to several routers to share what `search` found for an hour.
+ * Pass the same `routes` object to several routers to share what `search` found for an hour, and any rate limit wait.
  */
 export class Router {
   #tools;
   #routes;
   #finding = null;
-  #resumeAt = 0;
   #log;
   #down;
   #retry;
@@ -134,7 +138,7 @@ export class Router {
     const { sleep = (ms) => new Promise((done) => setTimeout(done, ms)) } = this.#retry;
     const attemptOnce = async (attempt) => {
       // Batches share one limit, so when one is told to wait they all do.
-      const hold = this.#resumeAt - Date.now();
+      const hold = (this.#routes.resumeAt ?? 0) - Date.now();
       if (hold > 0) await sleep(hold);
       // Not a CallError, so it is never retried and ends the whole scan.
       this.#signal?.throwIfAborted();
@@ -180,8 +184,7 @@ export class Router {
         tool: 'execute', provider, route, calls: replies.length, failed: failed.length,
         status: failed.length ? failed[0].status : 200, ms: Date.now() - started, attempt, message: failed[0]?.message,
       });
-      pending = pending.filter((i) => !results[i].ok && !(isRateLimit(results[i]) && results[i].status === 403)
-        && isRetryable(results[i].status));
+      pending = pending.filter((i) => !results[i].ok && isRetryable(results[i].status));
       if (pending.length) {
         const waits = pending.map((i) => results[i].retryAfter ?? 0);
         const first = results[pending[0]];
@@ -193,8 +196,8 @@ export class Router {
       await withRetry(attemptOnce, {
         ...this.#retry,
         onRetry: ({ wait, error }) => {
-          if (error.status !== 429 || Date.now() + wait < this.#resumeAt + 1000) return;
-          this.#resumeAt = Date.now() + wait;
+          if (error.status !== 429 || Date.now() + wait < (this.#routes.resumeAt ?? 0) + 1000) return;
+          this.#routes.resumeAt = Date.now() + wait;
           this.#log({ tool: 'wait', provider, route, status: 200, ms: wait, message: `Rate limited: waiting ${Math.ceil(wait / 1000)} s` });
         },
       });

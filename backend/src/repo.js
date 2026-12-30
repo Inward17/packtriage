@@ -1,4 +1,5 @@
-import { gunzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { gunzip } from 'node:zlib';
 import { chooseLocks } from './managers.js';
 import { CallError, withRetry } from './retry.js';
 
@@ -8,6 +9,7 @@ const SOURCE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro)$/;
 const SKIP = /(?:^|\/)(?:node_modules|dist|build|vendor|\.yarn|\.?venv|site-packages)\//;
 const LOCKFILE = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|uv\.lock|poetry\.lock|Pipfile\.lock|requirements[\w.-]*\.(?:txt|lock)|requirements\/[^/]+\.(?:txt|lock))$/;
 const FILES = 'package-lock.json, pnpm-lock.yaml, yarn.lock, uv.lock, poetry.lock, Pipfile.lock and requirements.txt';
+const TEST_FOLDER = /(?:^|\/)(?:tests?|__tests__|__mocks__|spec|e2e|examples?|benchmarks?)\//;
 const TEST = /(?:^|\/)(?:tests?|__tests__|__mocks__|spec|e2e|examples?|benchmarks?)\/|\.(?:test|spec)\.[^/]+$|(?:^|\/)(?:test_[^/]*|[^/]*_test|conftest)\.py$/;
 
 export function parseRepo(input) {
@@ -82,7 +84,7 @@ export async function loadRepo({ owner, repo }, retry) {
 
   let tar;
   try {
-    tar = gunzipSync(archive, { maxOutputLength: MAX_UNPACKED });
+    tar = await promisify(gunzip)(archive, { maxOutputLength: MAX_UNPACKED });
   } catch (error) {
     throw new CallError('This repo is too large to scan, or its download was damaged', { status: 413, cause: error });
   }
@@ -94,7 +96,7 @@ export async function loadRepo({ owner, repo }, retry) {
   for (const file of untar(tar)) {
     const path = file.path.slice(file.path.indexOf('/') + 1);
     if (SKIP.test(path)) continue;
-    if (LOCKFILE.test(path)) lockfiles.push({ path, text: file.text() });
+    if (LOCKFILE.test(path)) TEST_FOLDER.test(path) || lockfiles.push({ path, text: file.text() });
     else if (/(?:^|\/)(?:package\.json|pyproject\.toml|Pipfile)$/.test(path)) manifests.push({ path, text: file.text() });
     else if (TEST.test(path)) continue;
     else if (path.endsWith('.py')) python.push(file.text());
@@ -103,7 +105,7 @@ export async function loadRepo({ owner, repo }, retry) {
   if (!lockfiles.length) {
     throw new CallError(`No lockfile in this repo, so installed versions are unknown. Create one (for example with npm install or uv lock), commit it, and scan again. PackTriage reads ${FILES}`, { status: 422 });
   }
-  return { ...chooseLocks(lockfiles, manifests), sources, python, manifests: manifests.filter((m) => m.path.endsWith('.json')).map((m) => m.text) };
+  return { ...chooseLocks(lockfiles, manifests), sources, python, manifests: manifests.filter((m) => m.path.endsWith('.json') && !TEST_FOLDER.test(m.path)).map((m) => m.text) };
 }
 
 const packageOf = (specifier) => specifier.split('/').slice(0, specifier.startsWith('@') ? 2 : 1).join('/');
@@ -121,15 +123,18 @@ export function findUsage(names, sources, manifests) {
   }
   const scripts = manifests.map((text) => {
     try {
-      const { dependencies, devDependencies, peerDependencies, optionalDependencies, name, ...rest } = JSON.parse(text);
+      const { dependencies, devDependencies, peerDependencies, optionalDependencies, name, engines, ...rest } = JSON.parse(text);
       return JSON.stringify(rest);
     } catch {
       return text;
     }
   });
   const mentioned = (name) => {
-    const short = name.slice(name.indexOf('/') + 1);
-    return scripts.some((s) => s.includes(short)) || sources.some((s) => s.includes(name));
+    // Whole names only: "ms" is not mentioned by "forms". A scoped tool often runs under its short name.
+    const whole = (text) => new RegExp(`(?<![\\w-])${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`);
+    const short = whole(name.startsWith('@types/') ? name : name.slice(name.indexOf('/') + 1));
+    const full = whole(name);
+    return scripts.some((s) => short.test(s)) || sources.some((s) => s.includes(name) && full.test(s));
   };
   return new Map(names.map((name) => [name, imported.has(name) ? 'imported' : mentioned(name) ? 'unknown' : 'not-found']));
 }

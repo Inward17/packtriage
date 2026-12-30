@@ -9,6 +9,7 @@ import { CallError, withRetry } from './retry.js';
 const BATCH = 40;
 const PARALLEL = 4;
 const CACHE_MS = 60 * 60 * 1000;
+const CACHE_MAX = 50_000;
 const cache = new Map();
 const EVIDENCE_LIMIT = 4;
 const MANY = 3;
@@ -55,6 +56,7 @@ export function fixFor(version, name, affected, ecosystem = 'npm') {
 async function matchVulnerabilities(router, packages, progress) {
   const found = new Map();
   const unchecked = [];
+  const incomplete = [];
   const key = (p) => `${p.ecosystem}:${p.name}@${p.version}`;
   const queue = [];
   const known = [];
@@ -86,8 +88,9 @@ async function matchVulnerabilities(router, packages, progress) {
       replies.forEach((reply, k) => {
         const { p, i } = group[k];
         if (!reply.ok) {
-          unchecked.push(p);
-          checked.push([i, 'unchecked']);
+          // A later page failed: what the earlier pages found is still true.
+          (found.has(p) ? incomplete : unchecked).push(p);
+          checked.push([i, found.has(p) ? 'vulnerable' : 'unchecked']);
           return;
         }
         if (reply.data.vulns.length) found.set(p, [...(found.get(p) ?? []), ...reply.data.vulns]);
@@ -98,29 +101,31 @@ async function matchVulnerabilities(router, packages, progress) {
     }
   };
   await Promise.all(Array.from({ length: PARALLEL }, work));
-  const failed = new Set(unchecked.map(key));
+  const failed = new Set([...unchecked, ...incomplete].map(key));
+  if (cache.size > CACHE_MAX) cache.clear();
   for (const p of packages) {
     if (!failed.has(key(p)) && !cache.has(key(p))) cache.set(key(p), { at: Date.now(), vulns: found.get(p) ?? [] });
   }
-  return { found, unchecked: [...new Set(unchecked)].map((p) => `${p.name}@${p.version}`) };
+  const names = (list) => [...new Set(list)].map((p) => `${p.name}@${p.version}`);
+  return { found, unchecked: names(unchecked), incomplete: names(incomplete) };
 }
 
 /** Exploit likelihood from FIRST's public EPSS feed. Produck has no route for it. */
 async function loadEpss(cves, retry) {
   const scores = new Map();
-  await Promise.all(chunk(cves, 80).map(async (group) => {
+  const groups = await Promise.allSettled(chunk(cves, 80).map(async (group) => {
     const { data } = await withRetry(async () =>
       (await request(`https://api.first.org/data/v1/epss?cve=${group.join(',')}`)).json(), retry);
     for (const row of data) scores.set(row.cve, Number(row.percentile));
   }));
-  return scores;
+  return { scores, failed: groups.some((g) => g.status === 'rejected') };
 }
 
 /** Plain instruction for getting one package to its fixed version. Notes follow two spaces and an open bracket. */
-export function fixStep({ name, version, direct, dev, via = [], target, requiredBy, manager = 'npm', classic }) {
+export function fixStep({ name, version, direct, dev, via = [], target, requiredBy, manager = 'npm', classic, group }) {
   const { versions, install, update } = MANAGERS[manager];
   if (!target) return `No fixed version of ${name} yet`;
-  if (direct) return `${install(name, target, dev)}${versions.breaking(version, target) ? '  (breaking release: read its changelog first)' : ''}`;
+  if (direct) return `${install(name, target, dev, group)}${versions.breaking(version, target) ? '  (breaking release: read its changelog first)' : ''}`;
   const blockers = requiredBy.filter(({ range }) => range !== null && versions.satisfies(target, range) === false);
   if (!blockers.length) {
     // Some lockfiles leave out which versions a parent accepts.
@@ -224,18 +229,18 @@ export async function scan(target, { router, progress = () => {}, retry } = {}) 
   if (others.length) notes.push(`Only ${locks.map((l) => l.path).join(' and ')} ${locks.length > 1 ? 'were' : 'was'} scanned. Not scanned: ${others.slice(0, 5).join(', ')}${others.length > 5 ? ` and ${others.length - 5} more` : ''}`);
   const { packages, skipped } = readPackages(locks, notes);
   progress(`Checking ${packages.length} packages`, { packages: packages.map((p) => `${p.name}@${p.version}`), lockfiles: locks.map((l) => l.path) });
-  const { found, unchecked } = await matchVulnerabilities(router, packages, progress);
+  const { found, unchecked, incomplete } = await matchVulnerabilities(router, packages, progress);
   if (unchecked.length === packages.length && packages.length) {
-    throw new Error('The vulnerability database did not answer, so nothing was checked. Try again in a few minutes');
+    throw new CallError('The vulnerability database did not answer, so nothing was checked. Try again in a few minutes', { status: 503 });
   }
   if (unchecked.length) notes.push(`${unchecked.length} packages could not be checked: ${unchecked.slice(0, 5).join(', ')}${unchecked.length > 5 ? '…' : ''}`);
 
+  if (incomplete.length) notes.push(`There may be more advisories than shown for ${incomplete.slice(0, 5).join(', ')}${incomplete.length > 5 ? '…' : ''}, because part of the answer did not arrive`);
+
   const cves = [...new Set([...found.values()].flat().flatMap((v) => [v.id, ...v.aliases]).filter((id) => /^CVE-\d{4}-\d+$/.test(id)))];
   progress(`Looking up exploit likelihood for ${cves.length} CVEs`);
-  const epss = await loadEpss(cves, retry).catch(() => {
-    notes.push('Exploit likelihood is unavailable, so ranking uses severity and usage only');
-    return new Map();
-  });
+  const { scores: epss, failed } = await loadEpss(cves, retry);
+  if (failed) notes.push(epss.size ? 'Exploit likelihood is missing for some vulnerabilities, so those are ranked by severity and usage only' : 'Exploit likelihood is unavailable, so ranking uses severity and usage only');
 
   const direct = (ecosystem) => [...new Set(packages.filter((p) => p.ecosystem === ecosystem).flatMap((p) => p.via))];
   const usage = { npm: findUsage(direct('npm'), sources, manifests), PyPI: findPythonUsage(direct('PyPI'), python) };
@@ -248,7 +253,7 @@ export async function scan(target, { router, progress = () => {}, retry } = {}) 
         ids, sources: ['osv'], severity: v.severity?.toLowerCase() ?? bandOf(score), score, cwes: v.cwes, epss: scores.length ? Math.max(...scores) : null,
         fixedIn: fixFor(p.version, p.name, v.affected, p.ecosystem), summary: v.summary, url: `https://osv.dev/vulnerability/${encodeURIComponent(v.id)}`,
       };
-    })).map((a) => ({ ...a, meaning: explain(a.cwes) })).sort(bySeverity);
+    }), VERSIONS[p.ecosystem].compare).map((a) => ({ ...a, meaning: explain(a.cwes) })).sort(bySeverity);
     const uses = p.via.map((dep) => usage[p.ecosystem].get(dep));
     const packageUsage = uses.includes('imported') ? 'imported' : uses.includes('unknown') || !uses.length ? 'unknown' : 'not-found';
     const target = advisories.map((a) => a.fixedIn).filter(Boolean).sort(VERSIONS[p.ecosystem].compare).at(-1) ?? null;

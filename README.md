@@ -27,7 +27,7 @@ docker compose up --build             # http://localhost:4310
 docker compose run --rm packtriage node backend/src/cli.js owner/name
 ```
 
-The key is passed in when the container starts. It is never stored in the image, and the page is only reachable from your own computer.
+The key is passed in when the container starts and is never stored in the image. `compose.yaml` publishes the port on `127.0.0.1`, so only your own computer can reach it. If you use `docker run` instead, write `-p 127.0.0.1:4310:4310`: a plain `-p 4310:4310` lets others on your network start scans with your key.
 
 ## Folders
 
@@ -76,7 +76,7 @@ For npm, pnpm and Yarn, the fix command asks for the newest version in the fixed
 - **Bad key or bad request:** not retried. You get a message saying what to fix.
 - **Tavily down:** Exa takes over. If both fail, the ranking still works and the page says what is missing.
 - **OSV down:** the scan fails. It never reports "no vulnerabilities" for packages it could not check; those are counted and listed.
-- **Duplicate issues:** drafts carry a hidden marker, and open issues are checked for it first.
+- **Duplicate issues:** drafts carry a hidden marker, and open issues (up to 1,000) are checked for it first.
 
 See it happen: `PACKTRIAGE_SIMULATE_DOWN=tavily npm start`. Simulated failures are labelled in the Produck calls panel.
 
@@ -85,6 +85,8 @@ See it happen: `PACKTRIAGE_SIMULATE_DOWN=tavily npm start`. Simulated failures a
 - JavaScript and Python only. Other lockfiles in the repo are named in the results, not scanned.
 - Python packages without an exact version (`requests>=2`) cannot be checked. They are counted and listed.
 - A Python import name can differ from the package name, so a package with no import found goes to Schedule, never to Watch.
+- `Pipfile.lock` and plain `requirements.txt` files do not record what pulls a package in. With a `Pipfile`, packages it does not list go to Schedule. Without one, and in plain requirements, every package counts as direct.
+- Lockfiles in test and example folders are not scanned.
 - pnpm and uv lockfiles, and compiled requirements, do not record which versions a parent accepts. The fix command says what to do if it changes nothing.
 - "Imported" means the package is loaded, not that the vulnerable function is called.
 - Write-up links are search results. They have not been verified.
