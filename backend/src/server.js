@@ -42,7 +42,7 @@ async function withRouter(log, fn, { signal, aborted = new Promise(() => {}) } =
 
 async function handleScan(url, res) {
   const target = parseRepo(url.searchParams.get('repo') ?? '');
-  if (scanning) throw new CallError('A scan is already running. Wait for it to finish', { status: 409 });
+  if (scanning) throw new CallError('Another scan is still running. Try again in a minute', { status: 409 });
   scanning = true;
   // The page was closed or the scan cancelled: stop spending Produck credits and let the next scan start.
   const stop = new AbortController();

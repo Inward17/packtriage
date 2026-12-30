@@ -23,7 +23,7 @@ document.documentElement.style.colorScheme = savedTheme();
   --now: light-dark(#b8281d, #ff8b7b);
   --schedule: light-dark(#8a5a00, #e9b44f);
   --watch: light-dark(#3f6f8c, #8fc0dc);
-  --clean: light-dark(#cbd3dd, #3b424d);
+  --clean: light-dark(#7f8998, #69717e);
   --waiting: light-dark(#e2e7ed, #2a2e35);
   --sign: Bahnschrift, "DIN Alternate", system-ui, sans-serif;
   --ease: cubic-bezier(.2, .8, .2, 1);
@@ -48,6 +48,7 @@ label { white-space: nowrap; font-size: .9375rem; margin-right: 4px; }
 input { flex: 1; min-width: 0; max-width: 440px; height: 44px; font: inherit; padding: 0 12px; border: 0; border-radius: 8px; background: var(--panel); color: var(--ink); }
 input::placeholder { color: var(--soft); opacity: 1; }
 .bar :focus-visible { outline-color: #fff; }
+.bar input { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .45); }
 
 button, .button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--act); color: var(--act-ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; transition: background-color .15s, opacity .15s; }
 button:hover, .button:hover { background: color-mix(in srgb, var(--act) 86%, var(--ink)); }
@@ -85,20 +86,28 @@ h1 { font-size: clamp(1.75rem, 1.2rem + 2vw, 2.5rem); line-height: 1.12; letter-
 #field { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 24px; --cell: 16px; }
 #field.many { --cell: 9px; gap: 2px; }
 #field.huge { --cell: 5px; gap: 1px; }
-:where(#field) i { width: var(--cell); height: var(--cell); border-radius: 2px; background: var(--waiting); transition: background-color .4s var(--ease), opacity .15s; }
+:where(#field) i { width: var(--cell); height: var(--cell); border-radius: 2px; background: var(--waiting); box-shadow: inset 0 0 0 1px var(--clean); transition: background-color .4s var(--ease), opacity .15s; }
 #field.checking i:not([class]) { animation: wait 1.6s ease-in-out infinite; }
 @keyframes wait { 50% { background: var(--clean); } }
+/* Each state has its own shape, so colour is never the only difference. */
 i.clean { background: var(--clean); }
 i.vulnerable { background: var(--ink); }
-i.fix-now { background: var(--now); }
-i.schedule { background: var(--schedule); }
-i.watch { background: var(--watch); }
-i.unchecked { background: transparent !important; box-shadow: inset 0 0 0 1px var(--soft); }
+i.fix-now { background: radial-gradient(circle, var(--panel) 24%, var(--now) 28%); }
+i.schedule { background: linear-gradient(135deg, var(--schedule) 50%, var(--bg) 50%); box-shadow: inset 0 0 0 1px var(--schedule); }
+i.watch { background: var(--bg); box-shadow: inset 0 0 0 calc(var(--cell, 12px) * .25) var(--watch); }
+i.unchecked { background: linear-gradient(135deg, var(--bg) 42%, var(--soft) 42% 58%, var(--bg) 58%); box-shadow: inset 0 0 0 1px var(--soft); }
 #field.focus i:not(.on) { opacity: .25; }
 #caption { font-size: .875rem; max-width: none; }
 #caption:empty { display: none; }
 #legend { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 12px; padding: 0; list-style: none; font-size: .875rem; color: var(--soft); min-height: 1.5em; }
-#legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+#legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 6px; flex: none; }
+#legend button { min-height: 32px; padding: 0 8px; margin-inline: -8px; background: none; color: inherit; font-weight: 400; }
+#legend button:hover, #legend button[aria-pressed=true] { background: var(--waiting); color: var(--ink); }
+#names { font: .8125rem/1.6 ui-monospace, Consolas, monospace; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin-top: 12px; max-height: 180px; overflow: auto; overflow-wrap: anywhere; }
+#warnings { border: 1px solid var(--schedule); border-radius: 8px; background: var(--panel); padding: 12px 16px; margin-top: 16px; }
+#warnings ul { padding-left: 20px; }
+progress { display: block; width: min(320px, 100%); height: 6px; margin-top: 16px; accent-color: var(--act); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .tier { display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; margin: 40px 0 12px; }
 .tier h2 { font-size: 1.25rem; }
@@ -112,8 +121,9 @@ h3 { font-size: 1.25rem; line-height: 1.3; overflow-wrap: anywhere; }
 .head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 20px; }
 .score { text-align: center; min-width: 64px; }
 .score b { display: block; font: 600 2rem/1 var(--sign); font-variant-numeric: tabular-nums; }
-.score span { font-size: .8125rem; }
-.critical, .high { color: var(--now); } .moderate { color: var(--schedule); } .low, .unknown { color: var(--soft); }
+.score span { display: inline-block; font-size: .8125rem; margin-top: 4px; padding: 0 8px; border-radius: 4px; background: var(--waiting); }
+.score .none { font: 600 1rem/2rem var(--sign); }
+.failed { color: var(--now); }
 .problem { max-width: 75ch; }
 .problem a { font-weight: 600; }
 td b { font-variant-numeric: tabular-nums; }
@@ -129,6 +139,7 @@ td b { font-variant-numeric: tabular-nums; }
 .run h2 { font-size: 1.25rem; }
 .run .commands { margin-top: 12px; }
 .links { font-size: .9375rem; }
+.links ul { padding-left: 20px; margin-top: 4px; }
 summary { cursor: pointer; font-size: .9375rem; padding-block: 4px; width: fit-content; border-radius: 4px; }
 summary:hover { color: var(--act); }
 .scroll { overflow-x: auto; margin-top: 8px; }
@@ -177,6 +188,7 @@ dialog pre { margin: 0 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; m
   <span class="name">PackTriage</span>
   <button id="theme" type="button"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g></svg></button>
 </div></header>
+<p id="live" class="sr" role="status"></p>
 <main id="main">
   <div>
     <p id="error" role="alert" hidden></p>
@@ -186,26 +198,25 @@ dialog pre { margin: 0 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; m
       <p class="lead">PackTriage checks every package in your lockfile for known vulnerabilities, sees which ones your code really uses, and turns the alerts into a short list of upgrades. It never posts to GitHub.</p>
       <!-- Moves into the header while results are on screen. -->
       <div id="form-home"><form id="form">
-        <label for="repo">Public GitHub repo</label>
+        <label for="repo">Public GitHub repo or URL</label>
         <input id="repo" placeholder="owner/name" autocomplete="off" autocapitalize="off" spellcheck="false" required>
         <button id="go">Scan repo</button>
       </form></div>
       <p class="lead">Works with npm, pnpm, Yarn, uv, Poetry, Pipenv and pip.</p>
-      <button id="demo" class="plain" type="button">Try it on the demo app</button>
+      <button id="demo" class="plain" type="button">No repo handy? Try the demo app</button>
       </div>
-      <dl>
-        <dt><i class="fix-now"></i>Fix now</dt><dd>Ships to production, your code uses it, the risk is serious, and a fix exists</dd>
-        <dt><i class="schedule"></i>Schedule</dt><dd>Ships, but is lower risk, has no fix yet, or its use could not be confirmed</dd>
-        <dt><i class="watch"></i>Watch</dt><dd>Development only, or no import found</dd>
-      </dl>
+      <dl id="tiers"></dl>
     </section>
     <section id="scan" hidden>
       <h1 id="title" tabindex="-1"></h1>
-      <p id="status" class="lead" role="status"></p>
+      <p id="status" class="lead"></p>
+      <progress id="progress" aria-label="Downloading" hidden></progress>
+      <div id="warnings" hidden></div>
       <button id="cancel" class="plain" type="button" hidden>Cancel scan</button>
       <div id="field" role="img"></div>
       <p id="caption" class="lead"></p>
       <ul id="legend"></ul>
+      <p id="names" tabindex="0" hidden></p>
       <div id="result"></div>
     </section>
   </div>
@@ -219,7 +230,7 @@ dialog pre { margin: 0 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; m
   <h2 id="dialog-title"></h2>
   <p id="dialog-note"></p>
   <pre id="dialog-body" tabindex="0"></pre>
-  <div class="row"><a id="dialog-open" class="button" target="_blank" rel="noopener noreferrer"></a><button id="dialog-close" class="plain" type="button">Close</button></div>
+  <div class="row"><a id="dialog-open" class="button" target="_blank" rel="noopener noreferrer"></a><button id="dialog-copy" class="plain" type="button">Copy issue text</button><button id="dialog-close" class="plain" type="button">Close</button></div>
 </dialog>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -233,10 +244,11 @@ const link = (href, text) => el('a', { href, target: '_blank', rel: 'noopener no
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
 const TIERS = {
-  'fix-now': ['Fix now', 'Your code uses these, the risk is serious, and a fix exists.'],
-  schedule: ['Schedule', 'Lower risk, no fix yet, or use could not be confirmed.'],
+  'fix-now': ['Fix now', 'Ships to production, your code uses it, the risk is serious, and a fix exists.'],
+  schedule: ['Schedule', 'Ships, but is lower risk, has no fix yet, or its use could not be confirmed.'],
   watch: ['Watch', 'Development only, or no import found.'],
 };
+$('tiers').append(...Object.entries(TIERS).flatMap(([tier, [name, hint]]) => [el('dt', {}, el('i', { className: tier }), name), el('dd', {}, hint)]));
 const PROVIDERS = { produck: 'Route search', osv: 'OSV', tavily: 'Tavily', exa: 'Exa', github: 'GitHub' };
 
 let cells = [];
@@ -244,8 +256,29 @@ let calls = 0;
 let stop = null;
 let latest = null;
 
+// Screen readers hear only the milestones, not every progress tick.
+const announce = (text) => { $('live').textContent = text; };
+const sentence = (text) => (/[.!?…]$/.test(text) ? text : `${text}.`);
+const withLinks = (text) => sentence(text).split(/(https:\/\/[^\s]+[^\s.,)])/).map((part) => (part.startsWith('https://') ? link(part, part) : part));
+
+async function copyText(button, text) {
+  const label = button.textContent;
+  button.disabled = true;
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = 'Copied';
+  } catch {
+    button.textContent = 'Copy failed';
+  }
+  announce(button.textContent);
+  setTimeout(() => {
+    button.textContent = label;
+    button.disabled = false;
+  }, 1500);
+}
+
 function showError(message) {
-  $('error').textContent = message;
+  $('error').replaceChildren(...withLinks(message));
   $('error').hidden = false;
 }
 
@@ -265,18 +298,38 @@ function logCall(c) {
 
 function startField(packages, lockfiles) {
   cells = packages.map((name) => el('i', { title: name }));
-  $('caption').textContent = `Each square is one package installed by ${lockfiles.join(' and ')}. Point at a square for its name.`;
+  $('caption').textContent = `Each square is one package installed by ${lockfiles.join(' and ')}. `;
   $('field').className = `checking${packages.length > 2500 ? ' huge' : packages.length > 600 ? ' many' : ''}`;
   $('field').ariaLabel = `${plural(packages.length, 'package')} being checked`;
   $('field').replaceChildren(...cells);
+  $('progress').hidden = true;
+  announce(`Checking ${plural(packages.length, 'package')}`);
 }
 
-function drawLegend() {
+function drawLegend(done = false) {
   const names = { 'fix-now': 'fix now', schedule: 'schedule', watch: 'watch', vulnerable: 'vulnerable', clean: 'no known vulnerability', unchecked: 'not checked' };
   const counts = Object.groupBy(cells, (cell) => cell.classList[0] ?? 'waiting');
   const shown = Object.keys(names).filter((key) => counts[key]);
-  $('legend').replaceChildren(...shown.map((key) => el('li', {}, el('i', { className: key }), `${counts[key].length} ${names[key]}`)));
+  $('legend').replaceChildren(...shown.map((key) => {
+    const content = [el('i', { className: key }), `${counts[key].length} ${names[key]}`];
+    return el('li', {}, ...(done ? [el('button', { type: 'button', ariaPressed: 'false', onclick: (e) => pick(e.currentTarget, counts[key]) }, ...content)] : content));
+  }));
   if (!counts.waiting) $('field').ariaLabel = `${plural(cells.length, 'package')}: ${shown.map((key) => `${counts[key].length} ${names[key]}`).join(', ')}`;
+}
+
+function highlight(own) {
+  $('field').classList.toggle('focus', own.length > 0);
+  cells.forEach((cell) => cell.classList.remove('on'));
+  own.forEach((cell) => cell.classList.add('on'));
+}
+
+/** Highlight one kind of square and name its packages. A second click clears it. */
+function pick(button, own) {
+  const on = button.ariaPressed !== 'true';
+  for (const other of $('legend').querySelectorAll('button')) other.ariaPressed = String(on && other === button);
+  highlight(on ? own : []);
+  $('names').hidden = !on;
+  $('names').textContent = on ? own.map((cell) => cell.title).join(', ') : '';
 }
 
 const COMMAND = /^(?:npm|pnpm|yarn|uv|poetry|pipenv) /;
@@ -301,15 +354,7 @@ function fixBlock(g) {
 
 function commandBlock(commands, label) {
   const copy = el('button', { type: 'button', className: 'plain', ariaLabel: label }, 'Copy');
-  copy.onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(commands.map((c) => c.command).join('\n'));
-      copy.textContent = 'Copied';
-    } catch {
-      copy.textContent = 'Blocked';
-    }
-    setTimeout(() => { copy.textContent = 'Copy'; }, 1500);
-  };
+  copy.onclick = () => copyText(copy, commands.map((c) => c.command).join('\n'));
   return el('div', { className: 'commands' }, el('ul', {}, ...commands.map(({ command, note }) =>
     el('li', {}, el('code', {}, command), note ? el('small', {}, note[0].toUpperCase() + note.slice(1)) : null))), copy);
 }
@@ -321,14 +366,14 @@ function runNow(r) {
   if (commands.length < 2) return null;
   const manual = groups.filter((g) => !commandsFor(g).length).length;
   return el('section', { className: 'run' }, el('h2', {}, 'Run these now'),
-    el('p', { className: 'why' }, `In the folder with ${r.lockfiles.join(' or ')}.${manual ? ` ${plural(manual, 'more upgrade')} below must be done by hand.` : ''}`),
+    el('p', { className: 'why' }, `In the folder with ${r.lockfiles.join(' or ')}.${manual ? ` ${plural(manual, 'more upgrade')} below must be done by hand.` : ''} Then scan again to confirm.`),
     commandBlock(commands, 'Copy all commands'));
 }
 
 function writeUps(g, searching) {
   if (g.evidence?.links.length) {
-    return el('p', { className: 'links' }, `Write-ups mentioning an exploit for ${g.evidence.cve}: `,
-      ...g.evidence.links.flatMap((l, i) => [i ? ', ' : '', link(l.url, new URL(l.url).host)]));
+    return el('div', { className: 'links' }, el('p', { className: 'why' }, `Possible exploit write-ups for ${g.evidence.cve}, found by web search and not checked:`),
+      el('ul', {}, ...g.evidence.links.map((l) => el('li', {}, link(l.url, l.title), ` (${new URL(l.url).host})`))));
   }
   return searching && g.tier === 'fix-now' ? el('p', { className: 'why' }, 'Searching for exploit write-ups…') : null;
 }
@@ -338,22 +383,24 @@ const weight = (a) => a.score ?? { critical: 90, high: 70, moderate: 40, low: 1 
 const bySeverity = (a, b) => weight(b) - weight(a) || (b.epss ?? 0) - (a.epss ?? 0);
 
 function upgrade(repo, g, searching, open) {
-  const button = el('button', { type: 'button', className: 'draft', onclick: () => draft(repo, g.id, button) }, 'Draft issue');
+  const failed = el('p', { className: 'failed', role: 'alert', hidden: true });
+  const button = el('button', { type: 'button', className: 'draft', onclick: () => draft(repo, g.id, button, failed) }, 'Draft issue');
   if (g.tier !== 'fix-now') button.classList.add('plain');
   const own = g.findings.map((f) => cells[f.index]);
   const focus = (on) => () => {
-    $('field').classList.toggle('focus', on);
-    own.forEach((cell) => cell.classList.toggle('on', on));
+    // A choice made in the legend stays until it is cleared there.
+    if ($('names').hidden) highlight(on ? own : []);
   };
   const threats = g.findings.flatMap((f) => f.advisories.map((a) => ({ ...a, on: `${f.name}@${f.version}` }))).sort(bySeverity);
   const [worst] = threats;
   const cve = (a) => a.ids.find((id) => id.startsWith('CVE-')) ?? a.ids[0];
-  return el('li', { id: g.id, onmouseenter: focus(true), onmouseleave: focus(false) },
+  const item = el('li', { id: g.id, onmouseenter: focus(true), onmouseleave: focus(false) },
     el('div', { className: 'head' },
-      el('div', { className: `score ${g.severity}` }, el('b', {}, String(g.score ?? '?')), el('span', {}, g.severity[0].toUpperCase() + g.severity.slice(1))),
+      el('div', { className: 'score' }, el('b', { className: g.score === null ? 'none' : '' }, String(g.score ?? 'No score')), el('span', {}, g.severity[0].toUpperCase() + g.severity.slice(1))),
       // The first reason is the severity, which the score already shows.
       el('div', {}, el('h3', {}, g.title), el('p', { className: 'why' }, `${g.findings[0].reasons.slice(1).join('. ')}.`))),
     button,
+    failed,
     el('p', { className: 'problem' }, link(worst.url, worst.summary || cve(worst)), `. ${worst.meaning ?? ''}`),
     fixBlock(g),
     writeUps(g, searching),
@@ -361,7 +408,7 @@ function upgrade(repo, g, searching, open) {
       el('div', { className: 'scroll' }, el('table', {},
         el('thead', {}, el('tr', {}, el('th', {}, 'Score'), el('th', {}, 'Threat'), el('th', {}, 'Package'))),
         el('tbody', {}, ...threats.map((a) => el('tr', {},
-          el('td', {}, el('b', { className: a.severity }, a.score === null ? a.severity : String(a.score))),
+          el('td', {}, el('b', {}, a.score === null ? a.severity : String(a.score))),
           el('td', {}, link(a.url, a.summary || cve(a)), a.meaning ? el('p', { className: 'why' }, a.meaning) : null),
           el('td', {}, el('code', {}, a.on)))))))),
     el('details', { className: 'packages', open: open.has(`${g.id} packages`) }, el('summary', {}, `${plural(g.findings.length, 'vulnerable package')}`),
@@ -369,6 +416,9 @@ function upgrade(repo, g, searching, open) {
         el('thead', {}, el('tr', {}, el('th', {}, 'Installed'), el('th', {}, 'How to fix'))),
         el('tbody', {}, ...g.findings.map((f) => el('tr', {},
           el('td', {}, el('code', {}, `${f.name}@${f.version}`)), el('td', {}, f.fix))))))));
+  item.addEventListener('focusin', focus(true));
+  item.addEventListener('focusout', focus(false));
+  return item;
 }
 
 function headline(r) {
@@ -378,9 +428,9 @@ function headline(r) {
       ? ['Nothing found so far', `No known vulnerabilities in the ${r.packages - r.unchecked} packages that could be checked in ${r.repo}.`]
       : ['No known vulnerabilities', `All ${plural(r.packages, 'package')} in ${r.repo} were checked.`];
   }
-  if (!now.length) return ['Nothing urgent to upgrade', `${plural(r.vulnerable, 'vulnerable package')} in ${r.repo}, none that need fixing now.`];
+  if (!now.length) return ['Nothing urgent to upgrade', `${plural(r.vulnerable, 'vulnerable package')} in ${r.repo}, none that need fixing now.${r.unchecked ? ` ${plural(r.unchecked, 'package')} could not be checked.` : ''}`];
   const covered = now.reduce((n, g) => n + g.findings.length, 0);
-  return [`Make ${plural(now.length, 'upgrade')} now`, `They cover ${covered} of the ${plural(r.vulnerable, 'vulnerable package')} in ${r.repo}.`];
+  return [`Make ${plural(now.length, 'upgrade')} now`, `They cover ${covered} of the ${plural(r.vulnerable, 'vulnerable package')} in ${r.repo}.${r.unchecked ? ` ${plural(r.unchecked, 'package')} could not be checked.` : ''}`];
 }
 
 function show(r, searching = false) {
@@ -390,18 +440,22 @@ function show(r, searching = false) {
   const [title, status] = headline(r);
   $('title').textContent = title;
   $('status').textContent = status;
+  document.title = `${title} - PackTriage`;
+  if (searching) announce(`${title}. ${status}`);
+  $('warnings').hidden = !r.notes.length;
+  $('warnings').replaceChildren(el('ul', {}, ...r.notes.map((n) => el('li', {}, sentence(n)))));
   $('field').classList.remove('checking', 'focus');
+  $('names').hidden = true;
   for (const g of r.groups) {
     for (const f of g.findings) {
       const cell = cells[f.index];
       if (!cell.classList.contains('unchecked')) cell.className = g.tier;
     }
   }
-  drawLegend();
+  drawLegend(true);
   $('result').replaceChildren(...[
     runNow(r),
-    r.vulnerable ? el('p', { className: 'note' }, 'Sorted by severity, out of 100. This is the official CVSS score times ten.') : null,
-    ...r.notes.map((n) => el('p', { className: 'note' }, `${n}.`)),
+    r.vulnerable ? el('p', { className: 'note' }, 'Scores are out of 100: the official CVSS base score times ten. The worst comes first in each group.') : null,
     ...Object.entries(TIERS).flatMap(([tier, [name, hint]]) => {
       const groups = r.groups.filter((g) => g.tier === tier);
       return groups.length ? [
@@ -411,7 +465,8 @@ function show(r, searching = false) {
     })].filter(Boolean));
 }
 
-async function draft(repo, group, button) {
+async function draft(repo, group, button, failed) {
+  failed.hidden = true;
   button.disabled = true;
   button.textContent = 'Checking issues…';
   try {
@@ -428,8 +483,8 @@ async function draft(repo, group, button) {
     $('dialog-open').textContent = d.existing ? 'Open existing issue' : 'Review on GitHub';
     $('dialog').showModal();
   } catch (error) {
-    showError(error.message);
-    $('error').scrollIntoView({ block: 'center' });
+    failed.replaceChildren(...withLinks(error.message));
+    failed.hidden = false;
   } finally {
     button.disabled = false;
     button.textContent = 'Draft issue';
@@ -462,6 +517,7 @@ $('theme').onclick = () => {
 systemDark.onchange = drawTheme;
 drawTheme();
 $('cancel').onclick = () => stop?.abort();
+$('dialog-copy').onclick = () => copyText($('dialog-copy'), `${$('dialog-title').textContent}\n\n${$('dialog-body').textContent}`);
 $('dialog-close').onclick = () => $('dialog').close();
 $('demo').onclick = () => {
   $('repo').value = 'Inward17/packtriage-demo';
@@ -488,6 +544,11 @@ $('form').onsubmit = async (event) => {
   $('total').textContent = '';
   calls = 0;
   $('title').textContent = `Scanning ${$('repo').value.trim()}`;
+  document.title = `${$('title').textContent} - PackTriage`;
+  announce($('title').textContent);
+  $('progress').hidden = false;
+  $('warnings').hidden = $('names').hidden = true;
+  history.replaceState(null, '', `?${new URLSearchParams({ repo: $('repo').value.trim() })}`);
   $('status').textContent = 'Starting scan';
   try {
     const response = await fetch(`/api/scan?${new URLSearchParams({ repo: $('repo').value })}`, { signal: stop.signal });
@@ -522,14 +583,17 @@ $('form').onsubmit = async (event) => {
       $('scan').hidden = $('calls').hidden = true;
       $('start').hidden = false;
       $('main').className = '';
+      document.title = 'PackTriage';
       $('repo').focus();
     }
   } finally {
-    $('cancel').hidden = true;
+    $('cancel').hidden = $('progress').hidden = true;
     $('go').disabled = false;
     $('go').textContent = 'Scan repo';
   }
 };
+// Fill in the repo from the address, but wait for a click: a link on another site must not start a scan and spend credits.
+$('repo').value = new URLSearchParams(location.search).get('repo') ?? '';
 </script>
 </body>
 </html>

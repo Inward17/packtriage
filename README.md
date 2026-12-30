@@ -18,6 +18,8 @@ node backend/src/cli.js owner/name   # or use the command line
 npm test
 ```
 
+The command line tool takes `--json` for the full result, `--fail-on-fix-now` to exit with code 2 when something needs fixing now (useful in CI), and `--verbose` to show every Produck call.
+
 ### With Docker
 
 Set `PRODUCK_API_KEY` as above, or put it in a `.env` file, then:

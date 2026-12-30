@@ -63,7 +63,7 @@ export function* untar(buffer) {
 }
 
 /** Download a public repo and return its lockfiles and shipped source. */
-export async function loadRepo({ owner, repo }, retry) {
+export async function loadRepo({ owner, repo }, retry, onSize = () => {}) {
   const archive = await withRetry(async () => {
     let response;
     try {
@@ -75,7 +75,9 @@ export async function loadRepo({ owner, repo }, retry) {
     const chunks = [];
     let size = 0;
     for await (const chunk of response.body) {
+      const before = Math.floor(size / 1e6);
       size += chunk.length;
+      if (Math.floor(size / 1e6) > before) onSize(Math.floor(size / 1e6));
       if (size > MAX_DOWNLOAD) throw new CallError('This repo is too large to scan (over 60 MB compressed)', { status: 413 });
       chunks.push(chunk);
     }

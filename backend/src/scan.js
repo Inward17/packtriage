@@ -225,7 +225,7 @@ export async function scan(target, { router, progress = () => {}, retry } = {}) 
   progress(`Downloading ${target.owner}/${target.repo}`);
   // Find routes while the repo downloads. A failure surfaces on the first call that needs one.
   router.routes().catch(() => {});
-  const { locks, others, sources, python, manifests } = await loadRepo(target, retry);
+  const { locks, others, sources, python, manifests } = await loadRepo(target, retry, (mb) => progress(`Downloading ${target.owner}/${target.repo} (${mb} MB so far)`));
   if (others.length) notes.push(`Only ${locks.map((l) => l.path).join(' and ')} ${locks.length > 1 ? 'were' : 'was'} scanned. Not scanned: ${others.slice(0, 5).join(', ')}${others.length > 5 ? ` and ${others.length - 5} more` : ''}`);
   const { packages, skipped } = readPackages(locks, notes);
   progress(`Checking ${packages.length} packages`, { packages: packages.map((p) => `${p.name}@${p.version}`), lockfiles: locks.map((l) => l.path) });
