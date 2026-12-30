@@ -10,7 +10,7 @@ const PORT = Number(process.env.PORT) || 4310;
 // Docker sets HOST, because a container cannot be reached on its own 127.0.0.1.
 const HOST = process.env.HOST === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1';
 const HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
-const page = await readFile(new URL('../public/index.html', import.meta.url));
+const page = await readFile(new URL('../../frontend/index.html', import.meta.url));
 const simulateDown = process.env.PACKTRIAGE_SIMULATE_DOWN?.split(',') ?? [];
 
 // Latest result per repo, so drafting an issue uses exactly what was shown.

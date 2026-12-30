@@ -14,7 +14,7 @@ You need Node 22 or newer and a [Produck API key](https://agentic.tryproduck.com
 npm install
 export PRODUCK_API_KEY=your-key      # PowerShell: $env:PRODUCK_API_KEY = 'your-key'
 npm start                            # http://localhost:4310
-node src/cli.js owner/name           # or use the command line
+node backend/src/cli.js owner/name   # or use the command line
 npm test
 ```
 
@@ -24,10 +24,16 @@ Set `PRODUCK_API_KEY` as above, or put it in a `.env` file, then:
 
 ```sh
 docker compose up --build             # http://localhost:4310
-docker compose run --rm packtriage node src/cli.js owner/name
+docker compose run --rm packtriage node backend/src/cli.js owner/name
 ```
 
 The key is passed in when the container starts. It is never stored in the image, and the page is only reachable from your own computer.
+
+## Folders
+
+- `frontend/`: the page, one HTML file with no build step
+- `backend/src/`: the server, the command line tool, the scan, and the Produck connection (`produck.js`)
+- `backend/test/`: the tests
 
 ## How a scan works
 

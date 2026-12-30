@@ -4,8 +4,8 @@ WORKDIR /app
 ENV NODE_ENV=production HOST=0.0.0.0
 COPY package.json package-lock.json ./
 RUN npm ci
-COPY src ./src
-COPY public ./public
+COPY backend/src ./backend/src
+COPY frontend ./frontend
 USER node
 EXPOSE 4310
-CMD ["node", "src/server.js"]
+CMD ["node", "backend/src/server.js"]
