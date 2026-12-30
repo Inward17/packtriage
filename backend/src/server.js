@@ -15,13 +15,6 @@ const LOCAL = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/;
 const page = await readFile(new URL('../../frontend/index.html', import.meta.url));
 const simulateDown = process.env.PACKTRIAGE_SIMULATE_DOWN?.split(',') ?? [];
 
-// Latest result per repo, so drafting an issue uses exactly what was shown.
-const results = new Map();
-const remember = (result) => {
-  results.delete(result.repo);
-  results.set(result.repo, result);
-  if (results.size > 20) results.delete(results.keys().next().value);
-};
 const routes = {};
 let scanning = false;
 
@@ -55,11 +48,7 @@ async function handleScan(url, res) {
   const send = (event, data) => signal.aborted || res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   try {
     const result = await Promise.race([aborted, withRouter((entry) => send('call', entry), (router) =>
-      scan(target, { router, progress: (text, extra) => {
-        if (extra?.result) remember(extra.result);
-        send('progress', { text, ...extra });
-      } }), { signal, aborted })]);
-    remember(result);
+      scan(target, { router, progress: (text, extra) => send('progress', { text, ...extra }) }), { signal, aborted })]);
     send('result', result);
   } catch (error) {
     if (!(error instanceof CallError) && !signal.aborted) console.error(error);
@@ -70,23 +59,46 @@ async function handleScan(url, res) {
   }
 }
 
-async function handleIssue(url, res) {
-  const repo = url.searchParams.get('repo');
-  const group = results.get(repo)?.groups.find((g) => g.id === url.searchParams.get('group'));
-  if (!group) throw new CallError('Scan this repo again first', { status: 404 });
+const MAX_BODY = 50e6;
+
+/** The page sends the result it is showing, so nothing is lost when this server restarts. */
+async function readBody(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY) throw new CallError('This result is too large', { status: 413 });
+    chunks.push(chunk);
+  }
+  return fromResult(() => JSON.parse(Buffer.concat(chunks).toString()));
+}
+
+// Reading a result that is not one fails in many ways, all of them the sender's mistake.
+function fromResult(fn) {
+  try {
+    return fn();
+  } catch (error) {
+    throw new CallError('This result cannot be read. Scan the repo again', { status: 400, cause: error });
+  }
+}
+
+async function handleIssue(req, res) {
+  const { repo: name, group } = await readBody(req);
+  const target = parseRepo(String(name));
+  const repo = `${target.owner}/${target.repo}`;
+  const draft = fromResult(() => draftIssue(group));
   const calls = [];
   const lookup = await withRouter((entry) => calls.push(entry), (router) => findExisting(repo, group, router));
-  const draft = draftIssue(group);
   json(res, 200, { ...draft, ...lookup, url: issueUrl(repo, draft), calls });
 }
 
-function handleExport(url, res) {
+async function handleExport(req, url, res) {
   const format = url.searchParams.get('format');
   if (!Object.hasOwn(EXPORTS, format)) throw new CallError('Choose md, csv or json', { status: 400 });
-  const result = results.get(url.searchParams.get('repo'));
-  if (!result) throw new CallError('Scan this repo again first', { status: 404 });
+  const result = await readBody(req);
+  const text = fromResult(() => EXPORTS[format].write(result));
   res.writeHead(200, { 'Content-Type': EXPORTS[format].type, 'X-Content-Type-Options': 'nosniff' });
-  res.end(EXPORTS[format].write(result));
+  res.end(text);
 }
 
 createServer(async (req, res) => {
@@ -96,7 +108,8 @@ createServer(async (req, res) => {
     const site = req.headers['sec-fetch-site'];
     const foreign = !LOCAL.test(req.headers.host) || (url.pathname.startsWith('/api/') && site !== 'same-origin');
     if (foreign) return json(res, 403, { message: 'Open PackTriage from this computer' });
-    if (req.method !== 'GET') return json(res, 405, { message: 'Not allowed' });
+    const posts = url.pathname === '/api/issue' || url.pathname === '/api/export';
+    if (req.method !== (posts ? 'POST' : 'GET')) return json(res, 405, { message: 'Not allowed' });
     if (url.pathname === '/') {
       res.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',
@@ -105,8 +118,8 @@ createServer(async (req, res) => {
       return res.end(page);
     }
     if (url.pathname === '/api/scan') return await handleScan(url, res);
-    if (url.pathname === '/api/issue') return await handleIssue(url, res);
-    if (url.pathname === '/api/export') return handleExport(url, res);
+    if (url.pathname === '/api/issue') return await handleIssue(req, res);
+    if (url.pathname === '/api/export') return await handleExport(req, url, res);
     json(res, 404, { message: 'Not found' });
   } catch (error) {
     if (!(error instanceof CallError)) console.error(error);

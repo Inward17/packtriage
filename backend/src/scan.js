@@ -210,7 +210,7 @@ function readPackages(locks, notes) {
     const { unpinned = [], classic } = list;
     if (unpinned.length) {
       skipped += unpinned.length;
-      notes.push(`${unpinned.length} Python packages have no exact version in ${lock.path}, so they were not checked: ${unpinned.slice(0, 5).join(', ')}${unpinned.length > 5 ? '…' : ''}`);
+      notes.push(`${unpinned.length === 1 ? '1 Python package has' : `${unpinned.length} Python packages have`} no exact version in ${lock.path}, so ${unpinned.length === 1 ? 'it was' : 'they were'} not checked: ${unpinned.slice(0, 5).join(', ')}${unpinned.length > 5 ? '…' : ''}`);
     }
     for (const p of list) {
       if (versions.valid(p.version)) packages.push({ ...p, ecosystem, manager: lock.manager, classic });
@@ -233,7 +233,7 @@ export async function scan(target, { router, progress = () => {}, retry } = {}) 
   if (unchecked.length === packages.length && packages.length) {
     throw new CallError('The vulnerability database did not answer, so nothing was checked. Try again in a few minutes', { status: 503 });
   }
-  if (unchecked.length) notes.push(`${unchecked.length} packages could not be checked: ${unchecked.slice(0, 5).join(', ')}${unchecked.length > 5 ? '…' : ''}`);
+  if (unchecked.length) notes.push(`${unchecked.length} package${unchecked.length === 1 ? '' : 's'} could not be checked: ${unchecked.slice(0, 5).join(', ')}${unchecked.length > 5 ? '…' : ''}`);
 
   if (incomplete.length) notes.push(`There may be more advisories than shown for ${incomplete.slice(0, 5).join(', ')}${incomplete.length > 5 ? '…' : ''}, because part of the answer did not arrive`);
 

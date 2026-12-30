@@ -397,7 +397,7 @@ const bySeverity = (a, b) => weight(b) - weight(a) || (b.epss ?? 0) - (a.epss ??
 
 function upgrade(repo, g, searching, open) {
   const failed = el('p', { className: 'failed', role: 'alert', hidden: true });
-  const button = el('button', { type: 'button', className: 'draft', onclick: () => draft(repo, g.id, button, failed) }, 'Draft issue');
+  const button = el('button', { type: 'button', className: 'draft', onclick: () => draft(repo, g, button, failed) }, 'Draft issue');
   if (g.tier !== 'fix-now') button.classList.add('plain');
   const own = g.findings.map((f) => cells[f.index]);
   const focus = (on) => () => {
@@ -481,16 +481,19 @@ function show(r, searching = false) {
     })].filter(Boolean));
 }
 
-async function save(repo, format, failed) {
+const explain = (error) => (error instanceof TypeError && /fetch|network/i.test(error.message) ? 'PackTriage is not running. Start it with npm start' : error.message);
+const post = (path, data) => fetch(path, { method: 'POST', body: JSON.stringify(data) });
+
+async function save(r, format, failed) {
   failed.hidden = true;
   try {
-    const response = await fetch(`/api/export?${new URLSearchParams({ repo, format })}`);
+    const response = await post(`/api/export?format=${format}`, r);
     if (!response.ok) throw new Error((await response.json()).message);
     const href = URL.createObjectURL(await response.blob());
-    el('a', { href, download: `packtriage-${repo.replace('/', '-')}.${format}` }).click();
+    el('a', { href, download: `packtriage-${r.repo.replace('/', '-')}.${format}` }).click();
     setTimeout(() => URL.revokeObjectURL(href), 10_000);
   } catch (error) {
-    failed.replaceChildren(...withLinks(error.message));
+    failed.replaceChildren(...withLinks(explain(error)));
     failed.hidden = false;
   }
 }
@@ -499,7 +502,7 @@ function exportRow(r) {
   const failed = el('p', { className: 'failed', role: 'alert', hidden: true });
   const names = { md: 'Report (Markdown)', csv: 'Spreadsheet (CSV)', json: 'Full data (JSON)' };
   return el('div', { className: 'export', role: 'group', ariaLabel: 'Export' }, el('b', {}, 'Export'),
-    ...Object.entries(names).map(([format, name]) => el('button', { type: 'button', className: 'plain', onclick: () => save(r.repo, format, failed) }, name)), failed);
+    ...Object.entries(names).map(([format, name]) => el('button', { type: 'button', className: 'plain', onclick: () => save(r, format, failed) }, name)), failed);
 }
 
 async function draft(repo, group, button, failed) {
@@ -507,7 +510,7 @@ async function draft(repo, group, button, failed) {
   button.disabled = true;
   button.textContent = 'Checking issues…';
   try {
-    const response = await fetch(`/api/issue?${new URLSearchParams({ repo, group })}`);
+    const response = await post('/api/issue', { repo, group });
     const d = await response.json();
     if (!response.ok) throw new Error(d.message);
     d.calls.forEach(logCall);
@@ -520,7 +523,7 @@ async function draft(repo, group, button, failed) {
     $('dialog-open').textContent = d.existing ? 'Open existing issue' : 'Review on GitHub';
     $('dialog').showModal();
   } catch (error) {
-    failed.replaceChildren(...withLinks(error.message));
+    failed.replaceChildren(...withLinks(explain(error)));
     failed.hidden = false;
   } finally {
     button.disabled = false;
@@ -611,7 +614,7 @@ $('form').onsubmit = async (event) => {
     if (!finished) throw new Error('The scan stopped early. Run it again');
     $('total').textContent = `${plural(calls, 'call')}, scan took ${seconds(Date.now() - started)}`;
   } catch (error) {
-    if (!stop.signal.aborted) showError(error instanceof TypeError && /fetch|network/i.test(error.message) ? 'PackTriage is not running. Start it with npm start' : error.message);
+    if (!stop.signal.aborted) showError(explain(error));
     $('field').classList.remove('checking');
     // A ranking that already arrived is still good. Show it again without "Searching…".
     if (latest) show(latest);

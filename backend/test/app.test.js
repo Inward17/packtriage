@@ -54,7 +54,7 @@ test('scans a repo from download to ranking, and keeps going when parts of it fa
   assert.deepEqual([result.packages, result.vulnerable, result.unchecked], [3, 1, 1]);
   assert.deepEqual(result.groups.map((g) => [g.title, g.tier, g.findings[0].fix]), [['part-a', 'fix-now', 'npm install part-a@1']]);
   const notes = result.notes.join('\n');
-  assert.match(notes, /1 packages could not be checked: part-c/);
+  assert.match(notes, /1 package could not be checked: part-c/);
   assert.match(notes, /more advisories than shown for part-a/);
   assert.match(notes, /Exploit likelihood is unavailable/);
   assert.match(notes, /Web search is unavailable/);
@@ -117,7 +117,16 @@ test('the server answers only this computer and its own page', async (t) => {
   for (const host of ['evil.example', 'localhost.evil.example', '127.0.0.1.evil.example:43917']) assert.equal(await status('/', { host }), 403);
   assert.equal(await status('/api/issue', { host: 'localhost' }), 403);
   assert.equal(await status('/api/issue', { host: 'localhost', 'sec-fetch-site': 'cross-site' }), 403);
-  assert.equal(await status('/api/issue', { host: 'localhost', 'sec-fetch-site': 'same-origin' }), 404);
+  assert.equal(await status('/api/issue', { host: 'localhost', 'sec-fetch-site': 'same-origin' }), 405);
+
+  // The page sends its own result, so a server that never ran the scan can still export it.
+  const send = (site, body) => fetch('http://localhost:43917/api/export?format=md', { method: 'POST', headers: { 'sec-fetch-site': site }, body });
+  const reply = await send('same-origin', JSON.stringify(exported));
+  assert.equal(reply.status, 200);
+  assert.equal(await reply.text(), EXPORTS.md.write(exported));
+  assert.equal((await send('cross-site', JSON.stringify(exported))).status, 403);
+  assert.equal((await send('same-origin', '{"repo":1}')).status, 400);
+  assert.equal((await send('same-origin', 'no')).status, 400);
 });
 
 const exported = {
