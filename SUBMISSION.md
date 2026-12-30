@@ -42,7 +42,7 @@ Three things are fetched without Produck: the repo archive, exploit likelihood s
 - On the demo app, it matches `npm audit` except for `mocha`, which npm counts only because of the packages it depends on.
 - On OWASP NodeGoat, it checked all 1,091 packages in 56 seconds, including two rate limit waits.
 - In a copy of the demo app, running the 4 suggested upgrades cleared every package marked Fix now, confirmed with `npm audit`.
-- 56 automated tests cover lockfile reading, ranking, retries, issue drafts, the server and a full scan.
+- 58 automated tests cover lockfile reading, ranking, retries, issue drafts, the server and a full scan.
 
 ## Limits
 

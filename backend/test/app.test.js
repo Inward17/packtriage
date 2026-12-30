@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { get } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import { EXPORTS } from '../src/export.js';
 import { draftIssue, findExisting, issueUrl } from '../src/issue.js';
 import { MANAGERS } from '../src/managers.js';
 import { findPythonUsage, pep440 } from '../src/python.js';
@@ -117,4 +118,27 @@ test('the server answers only this computer and its own page', async (t) => {
   assert.equal(await status('/api/issue', { host: 'localhost' }), 403);
   assert.equal(await status('/api/issue', { host: 'localhost', 'sec-fetch-site': 'cross-site' }), 403);
   assert.equal(await status('/api/issue', { host: 'localhost', 'sec-fetch-site': 'same-origin' }), 404);
+});
+
+const exported = {
+  repo: 'a/b', scannedAt: '2026-01-01T00:00:00.000Z', lockfiles: ['package-lock.json'], packages: 3, unchecked: 1, vulnerable: 1, notes: ['1 package could not be checked'],
+  groups: [{ id: 'x', title: '@x/y', tier: 'fix-now', severity: 'high', score: 81, findings: [{
+    name: '@x/y', version: '1.0.0', direct: true, fix: 'npm install @x/y@2  (breaking release: read its changelog first)', reasons: ['High severity'],
+    advisories: [{ ids: ['CVE-1'], url: 'https://osv.dev/1', severity: 'high', score: 81, epss: null, fixedIn: '2.0.0', summary: '=HYPERLINK("x") | <b>@someone</b>' }] }] }],
+};
+
+test('a Markdown export keeps the gaps and cannot be broken by advisory text', () => {
+  const text = EXPORTS.md.write(exported);
+  assert.match(text, /1 package could not be checked/);
+  assert.match(text, /```\nnpm install @x\/y@2\n```/);
+  assert.ok(text.includes('| `@x/y@1.0.0` | `npm install @x/y@2  (breaking'));
+  assert.ok(!text.includes('<b>') && !text.includes('@someone') && text.includes('\\| b'));
+});
+
+test('a CSV export has one row per threat and no live formulas', () => {
+  const [head, row, end] = EXPORTS.csv.write(exported).split('\r\n');
+  assert.ok(head.startsWith('\uFEFF"Group"'));
+  assert.ok(row.includes(`"'=HYPERLINK(""x"") | <b>@someone</b>"`) && row.includes(`"'@x/y"`));
+  assert.equal(end, '');
+  assert.deepEqual(JSON.parse(EXPORTS.json.write(exported)), exported);
 });

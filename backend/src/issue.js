@@ -3,8 +3,8 @@ import { request } from './repo.js';
 
 const marker = (group) => `packtriage:${group.id}`;
 // A zero-width space after @ stops GitHub from notifying people named in advisory text.
-const safe = (text) => String(text).replace(/@(?=[A-Za-z0-9])/g, '@\u200b').replace(/[<>]/g, '').replace(/[\[\]|`]/g, '\\$&');
-const code = (text) => `\`${String(text).replace(/`/g, '')}\``;
+export const safe = (text) => String(text).replace(/@(?=[A-Za-z0-9])/g, '@\u200b').replace(/[<>]/g, '').replace(/[\[\]|`]/g, '\\$&');
+export const code = (text) => `\`${String(text).replace(/`/g, '')}\``;
 
 // GitHub refuses very long links, so big groups list fewer packages and advisories.
 const MAX_BODY = 6500;

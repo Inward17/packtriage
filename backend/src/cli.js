@@ -1,11 +1,13 @@
 import { parseArgs } from 'node:util';
+import { commandsFor, EXPORTS } from './export.js';
 import { connect, Router } from './produck.js';
 import { parseRepo } from './repo.js';
 import { scan } from './scan.js';
 
 const USAGE = `Usage: node backend/src/cli.js owner/name [options]
 
-  --json              print the full result as JSON
+  --format <type>     print a report instead: md, csv or json
+  --json              same as --format json
   --fail-on-fix-now   exit with code 2 when something needs fixing now
   --verbose           show every Produck call
   --help              show this text`;
@@ -24,17 +26,18 @@ function print(result) {
       for (const l of g.evidence?.links ?? []) console.log(`      possible exploit write-up, not checked (${g.evidence.cve}): ${l.url}`);
     }
   }
-  const commands = result.groups.filter((g) => g.tier === 'fix-now').flatMap((g) => [...g.findings].sort((a, b) => b.direct - a.direct))
-    .map((f) => f.fix.split('  (')[0]).filter((fix) => /^(?:npm|pnpm|yarn|uv|poetry|pipenv) /.test(fix));
-  if (commands.length) console.log(`\nRun these now, then scan again:\n${[...new Set(commands)].map((c) => `  ${c}`).join('\n')}`);
+  const commands = commandsFor(result.groups.filter((g) => g.tier === 'fix-now'));
+  if (commands.length) console.log(`\nRun these now, then scan again:\n${commands.map((c) => `  ${c}`).join('\n')}`);
 }
 
 let tools;
 try {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { json: { type: 'boolean' }, 'fail-on-fix-now': { type: 'boolean' }, verbose: { type: 'boolean' }, help: { type: 'boolean' } },
+    options: { format: { type: 'string' }, json: { type: 'boolean' }, 'fail-on-fix-now': { type: 'boolean' }, verbose: { type: 'boolean' }, help: { type: 'boolean' } },
   });
+  const format = values.format ?? (values.json ? 'json' : null);
+  if (format && !Object.hasOwn(EXPORTS, format)) throw new Error('Choose md, csv or json for --format');
   if (values.help || !positionals.length) {
     console.log(USAGE);
     process.exitCode = values.help ? 0 : 1;
@@ -47,7 +50,7 @@ try {
     });
     // Progress goes to stderr, so the result can be piped.
     const result = await scan(target, { router, progress: (m) => console.error(m) });
-    if (values.json) console.log(JSON.stringify(result, null, 2));
+    if (format) process.stdout.write(EXPORTS[format].write(result));
     else print(result);
     if (values['fail-on-fix-now'] && result.groups.some((g) => g.tier === 'fix-now')) process.exitCode = 2;
   }

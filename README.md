@@ -18,7 +18,9 @@ node backend/src/cli.js owner/name   # or use the command line
 npm test
 ```
 
-The command line tool takes `--json` for the full result, `--fail-on-fix-now` to exit with code 2 when something needs fixing now (useful in CI), and `--verbose` to show every Produck call.
+To keep a result, use the Export buttons above the upgrades: a Markdown report, a CSV for a spreadsheet, or the full data as JSON.
+
+The command line tool takes `--format md`, `--format csv` or `--format json` to print the same files, `--fail-on-fix-now` to exit with code 2 when something needs fixing now (useful in CI), and `--verbose` to show every Produck call.
 
 ### With Docker
 

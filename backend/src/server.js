@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { EXPORTS } from './export.js';
 import { draftIssue, findExisting, issueUrl } from './issue.js';
 import { connect, Router } from './produck.js';
 import { parseRepo } from './repo.js';
@@ -79,6 +80,15 @@ async function handleIssue(url, res) {
   json(res, 200, { ...draft, ...lookup, url: issueUrl(repo, draft), calls });
 }
 
+function handleExport(url, res) {
+  const format = url.searchParams.get('format');
+  if (!Object.hasOwn(EXPORTS, format)) throw new CallError('Choose md, csv or json', { status: 400 });
+  const result = results.get(url.searchParams.get('repo'));
+  if (!result) throw new CallError('Scan this repo again first', { status: 404 });
+  res.writeHead(200, { 'Content-Type': EXPORTS[format].type, 'X-Content-Type-Options': 'nosniff' });
+  res.end(EXPORTS[format].write(result));
+}
+
 createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://localhost:${PORT}`);
@@ -96,6 +106,7 @@ createServer(async (req, res) => {
     }
     if (url.pathname === '/api/scan') return await handleScan(url, res);
     if (url.pathname === '/api/issue') return await handleIssue(url, res);
+    if (url.pathname === '/api/export') return handleExport(url, res);
     json(res, 404, { message: 'Not found' });
   } catch (error) {
     if (!(error instanceof CallError)) console.error(error);
