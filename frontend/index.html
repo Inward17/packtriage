@@ -375,6 +375,14 @@ function runNow(r) {
     commandBlock(commands, 'Copy all commands'));
 }
 
+/** Hand the upgrades to Claude Code, which saves the finished steps in Produck. */
+function agentBlock(r) {
+  if (!r.groups.some((g) => g.tier === 'fix-now')) return null;
+  return el('section', { className: 'run' }, el('h2', {}, 'Or let Claude Code do it'),
+    el('p', { className: 'why' }, 'Start claude in the PackTriage folder and paste this. It upgrades a local copy, checks it, and can save the steps as a Produck workflow to reuse. Needs the Produck plugin.'),
+    commandBlock([{ command: `/fix-vulnerabilities ${r.repo}` }], 'Copy the Claude Code command'));
+}
+
 function writeUps(g, searching) {
   if (g.evidence?.links.length) {
     return el('div', { className: 'links' }, el('p', { className: 'why' }, `Possible exploit write-ups for ${g.evidence.cve}, found by web search and not checked:`),
@@ -462,6 +470,7 @@ function show(r, searching = false) {
     // Not before the write-ups are in, so a file is never missing them.
     searching ? null : exportRow(r),
     runNow(r),
+    agentBlock(r),
     r.vulnerable ? el('p', { className: 'note' }, 'Scores are out of 100: the official CVSS base score times ten. The worst comes first in each group.') : null,
     ...Object.entries(TIERS).flatMap(([tier, [name, hint]]) => {
       const groups = r.groups.filter((g) => g.tier === tier);

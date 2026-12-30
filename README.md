@@ -22,6 +22,20 @@ To keep a result, use the Export buttons above the upgrades: a Markdown report, 
 
 The command line tool takes `--format md`, `--format csv` or `--format json` to print the same files, `--fail-on-fix-now` to exit with code 2 when something needs fixing now (useful in CI), and `--verbose` to show every Produck call.
 
+### Fix with Claude Code
+
+`/fix-vulnerabilities owner/name` does the whole job in [Claude Code](https://claude.com/claude-code): it scans the repo, makes the Fix now upgrades in a local copy under `work/`, checks them, and offers to save the steps with the Produck plugin. The next repo starts from the saved workflow. It never pushes or opens a pull request unless you ask.
+
+It needs the Produck plugin. Install it for this folder only (PowerShell, from this folder):
+
+```powershell
+New-Item -ItemType Directory -Force $HOME\.produck | Out-Null
+Set-Content -Encoding utf8 $HOME\.produck\capture-directory (Get-Location).Path
+claude plugin install produck --marketplace tryproduck/produck-plugin --scope local
+```
+
+Start `claude` in this folder and approve your computer in the browser page that opens. The first two lines limit what Produck records to this folder. Inside it, the plugin reads your prompts and tool calls, and sends masked workflow data to Produck. See [its README](https://github.com/tryproduck/produck-plugin/tree/main/plugins/claude-code) for how to turn telemetry off.
+
 ### With Docker
 
 Set `PRODUCK_API_KEY` as above, or put it in a `.env` file, then:

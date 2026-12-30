@@ -26,6 +26,7 @@ It reads npm, pnpm, Yarn, uv, Poetry, Pipenv and pip files, and runs with Node o
 - **`search`** finds the API routes when a scan starts. No route ID is hardcoded, and routes that need a login are skipped.
 - **`execute`** runs up to 40 vulnerability lookups in one call, with four calls at a time. The replies are trimmed inside Produck, so only the fields it uses come back.
 - **Real APIs behind it:** OSV for known vulnerabilities, Tavily and Exa for public exploit write-ups, and GitHub to check whether the issue already exists.
+- **The Produck plugin** closes the loop in Claude Code. `/fix-vulnerabilities owner/name` looks for a saved workflow, scans the repo, makes the upgrades in a local copy, checks them, and offers to save the steps in Produck for the next repo.
 
 Three things are fetched without Produck: the repo archive, exploit likelihood scores from FIRST (Produck has no route for them), and GitHub issues when Produck's GitHub route is rate limited.
 
