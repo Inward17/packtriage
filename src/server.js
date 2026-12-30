@@ -13,6 +13,7 @@ const simulateDown = process.env.PATCHFIRST_SIMULATE_DOWN?.split(',') ?? [];
 
 // Latest result per repo, so drafting an issue uses exactly what was shown.
 const results = new Map();
+const routes = {};
 let scanning = false;
 
 const json = (res, status, data) => {
@@ -23,7 +24,7 @@ const json = (res, status, data) => {
 async function withRouter(log, fn) {
   const tools = await connect();
   try {
-    return await fn(new Router(tools, { log, simulateDown }));
+    return await fn(new Router(tools, { log, simulateDown, routes }));
   } finally {
     await tools.close().catch(() => {});
   }
@@ -37,7 +38,10 @@ async function handleScan(url, res) {
   const send = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   try {
     const result = await withRouter((entry) => send('call', entry), (router) =>
-      scan(target, { router, progress: (text) => send('progress', { text }) }));
+      scan(target, { router, progress: (text, extra) => {
+        if (extra?.result) results.set(extra.result.repo, extra.result);
+        send('progress', { text, ...extra });
+      } }));
     results.set(result.repo, result);
     send('result', result);
   } catch (error) {

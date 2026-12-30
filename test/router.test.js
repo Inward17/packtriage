@@ -81,3 +81,45 @@ test('arguments cannot break out of the generated code', async () => {
 test('explains a missing key', async () => {
   await assert.rejects(connect({ apiKey: '' }), /PRODUCK_API_KEY is not set/);
 });
+
+test('one wait holds back every batch', async () => {
+  let clock = 0;
+  const realNow = Date.now;
+  Date.now = () => clock;
+  try {
+    const calledAt = [];
+    const { router } = setup(async () => {
+      calledAt.push(clock);
+      return calledAt.length === 1 ? { error: 'rate_limited', retry_after_seconds: 12 } : { status: 200, body: { n: 1 } };
+    }, { retry: { sleep: async (ms) => { clock += ms; } } });
+    await router.callMany('vulnerabilities', [{}], project);
+    clock = 1000; // A second batch that starts during the same wait.
+    await router.callMany('vulnerabilities', [{}], project);
+    assert.ok(calledAt[2] >= 12_000, `called at ${calledAt[2]}`);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('routers share found routes, but not an incomplete search', async () => {
+  const routes = {};
+  const first = setup(async () => ({ status: 200, body: {} }), { routes });
+  await first.router.routes();
+  const second = setup(async () => ({ status: 200, body: {} }), { routes });
+  await second.router.routes();
+  assert.equal(second.stats.searches, 1); // github and exa had no usable route above
+
+  const complete = {};
+  const tools = { search: async () => ['vulnerabilities', 'issues', 'tavily', 'exa'].map((need) => ({ need, routes: [
+    { id: need, method: need === 'issues' ? 'GET' : 'POST', path: { vulnerabilities: '/v1/query', issues: '/repos/{owner}/{repo}/issues' }[need] ?? '/search', auth: 'public' }] })) };
+  await new Router(tools, { routes: complete }).routes();
+  const found = await new Router({ search: async () => assert.fail('searched again') }, { routes: complete }).routes();
+  assert.equal(found.issues, 'issues');
+});
+
+test('a scan does not inherit a route search that is still running', async () => {
+  const routes = {};
+  new Router({ search: () => new Promise(() => {}) }, { routes }).routes();
+  const { router } = setup(async () => ({ status: 200, body: {} }), { routes });
+  assert.equal((await router.routes()).vulnerabilities, 'osv:q');
+});

@@ -4,6 +4,7 @@ import { CallError, isRetryable, withRetry } from './retry.js';
 
 const MCP_URL = 'https://agentic.tryproduck.com/mcp';
 const CALL_TIMEOUT_MS = 8000;
+const ROUTES_MS = 60 * 60 * 1000;
 
 // What the app needs, described for Produck's search. Route IDs are never hardcoded.
 const NEEDS = {
@@ -34,7 +35,7 @@ export async function connect({ apiKey = process.env.PRODUCK_API_KEY, timeoutMs 
       const status = error.code >= 400 && error.code < 600 ? error.code : null;
       const message = status === 401 || status === 403
         ? 'Produck refused the request: the API key is wrong, or a route needs a connected account'
-        : `Produck request failed: ${error.message}`;
+        : status === 429 ? 'Produck rate limit reached' : `Produck request failed: ${error.message}`;
       throw new CallError(message, { status, retryAfter: waitFrom(error.message), cause: error });
     }
   };
@@ -60,19 +61,23 @@ const isRateLimit = (r) => r.status === 429 || (r.status === 403 && /rate limit/
 /**
  * Finds routes with `search` and calls them with `execute`.
  * `simulateDown` lists providers to treat as failing, for demos and tests.
+ * Pass the same `routes` object to several routers to share what `search` found for an hour.
  */
 export class Router {
   #tools;
-  #routes = null;
+  #routes;
+  #finding = null;
+  #resumeAt = 0;
   #log;
   #down;
   #retry;
 
-  constructor(tools, { log = () => {}, simulateDown = [], retry = {} } = {}) {
+  constructor(tools, { log = () => {}, simulateDown = [], retry = {}, routes = {} } = {}) {
     this.#tools = tools;
     this.#log = log;
     this.#down = new Set(simulateDown);
     this.#retry = retry;
+    this.#routes = routes;
   }
 
   async #discover() {
@@ -95,6 +100,21 @@ export class Router {
     return routes;
   }
 
+  /** Find the routes, or reuse them. Call it early so the search overlaps other work. */
+  routes() {
+    const shared = this.#routes;
+    if (shared.found && Date.now() - shared.at < ROUTES_MS) return Promise.resolve(shared.found);
+    // Share only a finished, complete search: one still running dies with this router's connection.
+    this.#finding ??= this.#discover().then((found) => {
+      if (!Object.values(found).includes(null)) Object.assign(shared, { found, at: Date.now() });
+      return found;
+    }).catch((error) => {
+      this.#finding = null;
+      throw error;
+    });
+    return this.#finding;
+  }
+
   /**
    * Call one route many times in a single `execute`. Only failed calls are retried.
    * `project` runs inside Produck and must not use outside variables.
@@ -102,17 +122,17 @@ export class Router {
    */
   async callMany(need, calls, project) {
     if (!calls.length) return [];
-    this.#routes ??= this.#discover().catch((error) => {
-      this.#routes = null;
-      throw error;
-    });
-    const route = (await this.#routes)[need];
+    const route = (await this.routes())[need];
     const { provider } = NEEDS[need];
     if (!route) return calls.map(() => ({ ok: false, status: 404, message: `Produck has no usable ${provider} route` }));
 
     const results = new Array(calls.length);
     let pending = calls.map((_, i) => i);
+    const { sleep = (ms) => new Promise((done) => setTimeout(done, ms)) } = this.#retry;
     const attemptOnce = async (attempt) => {
+      // Batches share one limit, so when one is told to wait they all do.
+      const hold = this.#resumeAt - Date.now();
+      if (hold > 0) await sleep(hold);
       const started = Date.now();
       let replies;
       if (this.#down.has(provider)) {
@@ -167,7 +187,11 @@ export class Router {
     try {
       await withRetry(attemptOnce, {
         ...this.#retry,
-        onRetry: ({ wait }) => wait > 5000 && this.#log({ tool: 'wait', provider, route, status: 200, ms: wait, message: `Rate limited: waiting ${Math.ceil(wait / 1000)} s` }),
+        onRetry: ({ wait, error }) => {
+          if (error.status !== 429 || Date.now() + wait < this.#resumeAt + 1000) return;
+          this.#resumeAt = Date.now() + wait;
+          this.#log({ tool: 'wait', provider, route, status: 200, ms: wait, message: `Rate limited: waiting ${Math.ceil(wait / 1000)} s` });
+        },
       });
     } catch (error) {
       if (!(error instanceof CallError)) throw error;

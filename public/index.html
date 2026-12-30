@@ -5,61 +5,177 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PatchFirst</title>
 <style>
-:root { color-scheme: light dark; --bg: light-dark(#f6f7f4, #14171a); --panel: light-dark(#fff, #1c2024); --ink: light-dark(#1b2320, #e9ece8); --soft: light-dark(#5a655f, #9aa59f); --line: light-dark(#d9ded8, #30363b); --now: light-dark(#b3261e, #ff8a7a); --later: light-dark(#8a5a00, #e8b04b); --watch: light-dark(#4b6472, #93b1c1); --act: light-dark(#14532d, #8fd3a6); --act-ink: light-dark(#fff, #10231a); }
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f1f3f6, #17191d);
+  --panel: light-dark(#fff, #202329);
+  --ink: light-dark(#1a2230, #e8ebf0);
+  --soft: light-dark(#535f70, #a3acba);
+  --line: light-dark(#d8dde5, #343942);
+  --bar: light-dark(#14284d, #1b2c4f);
+  --act: light-dark(#1d4fc4, #9dbaff);
+  --act-ink: light-dark(#fff, #101a30);
+  --now: light-dark(#b8281d, #ff8b7b);
+  --schedule: light-dark(#8a5a00, #e9b44f);
+  --watch: light-dark(#3f6f8c, #8fc0dc);
+  --clean: light-dark(#cbd3dd, #3b424d);
+  --waiting: light-dark(#e2e7ed, #2a2e35);
+  --sign: Bahnschrift, "DIN Alternate", system-ui, sans-serif;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+}
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { overflow-y: scroll; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
-main { max-width: 860px; margin: 0 auto; padding: 48px 20px 80px; }
-h1 { font-size: 2rem; margin: 0; letter-spacing: -.02em; }
-.lead { color: var(--soft); margin: 4px 0 24px; }
-form { display: flex; gap: 8px; }
-label { font-weight: 600; display: block; margin-bottom: 6px; }
-input { flex: 1; min-width: 0; font: inherit; padding: 10px 12px; border: 1px solid var(--soft); border-radius: 6px; background: var(--panel); color: inherit; }
-button, .button { font: inherit; font-weight: 600; padding: 10px 16px; border: 0; border-radius: 6px; background: var(--act); color: var(--act-ink); cursor: pointer; text-decoration: none; display: inline-block; }
-button:disabled { opacity: .55; cursor: default; }
-:focus-visible { outline: 3px solid var(--later); outline-offset: 2px; }
-#status { min-height: 1.5em; margin: 14px 0; color: var(--soft); }
-#status.error { color: var(--now); font-weight: 600; }
-.summary { font-size: 1.25rem; margin: 24px 0 8px; }
-.note { border: 1px solid var(--later); border-radius: 6px; padding: 8px 12px; margin: 8px 0; }
-h2 { font-size: 1.1rem; margin: 32px 0 2px; }
-h2.fix-now { color: var(--now); } h2.schedule { color: var(--later); } h2.watch { color: var(--watch); }
-.hint { color: var(--soft); margin: 0 0 10px; }
-article { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; margin: 10px 0; }
-article h3 { margin: 0; font-size: 1.15rem; overflow-wrap: anywhere; }
-article ul { margin: 8px 0; padding-left: 20px; }
-code { font: .9em ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
-details { margin: 8px 0; } summary { cursor: pointer; font-weight: 600; }
-a { color: inherit; }
-table { width: 100%; border-collapse: collapse; font-size: .875rem; }
-th, td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
-td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-.bad { color: var(--now); font-weight: 600; }
-.scroll { overflow-x: auto; }
-dialog { width: min(680px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: inherit; padding: 20px; }
-dialog h2 { margin-top: 0; }
-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 45vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 12px; font-size: .85rem; }
+::selection { background: var(--act); color: var(--act-ink); }
+:focus-visible { outline: 3px solid var(--act); outline-offset: 2px; }
+h1, h2, h3, .name { font-family: var(--sign); font-weight: 600; text-wrap: balance; }
+h1, h2, h3, p, ul, ol { margin: 0; }
+a { color: var(--act); text-underline-offset: 3px; }
+code { font: .875em ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+
+.bar { background: var(--bar); color: #fff; }
+.bar > div, main { max-width: 1240px; margin: 0 auto; padding: 0 24px; }
+.bar > div { display: flex; align-items: center; gap: 16px 40px; flex-wrap: wrap; padding-block: 12px; }
+.name { font-size: 1.375rem; }
+form { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+label { white-space: nowrap; font-size: .9375rem; margin-right: 4px; }
+input { flex: 1; min-width: 0; max-width: 440px; height: 44px; font: inherit; padding: 0 12px; border: 0; border-radius: 8px; background: var(--panel); color: var(--ink); }
+input::placeholder { color: var(--soft); opacity: 1; }
+.bar :focus-visible { outline-color: #fff; }
+
+button, .button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--act); color: var(--act-ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; transition: background-color .15s, opacity .15s; }
+button:hover, .button:hover { background: color-mix(in srgb, var(--act) 86%, var(--ink)); }
+button:disabled { opacity: .6; cursor: default; }
+.bar button { background: #fff; color: #14284d; }
+.bar button:hover { background: #dfe7f7; }
+.plain { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+.plain:hover { background: var(--waiting); }
+
+main { padding-block: 40px 80px; }
+main.busy { display: grid; grid-template-columns: minmax(0, 1fr) 304px; gap: 48px; align-items: start; }
+h1 { font-size: clamp(1.75rem, 1.2rem + 2vw, 2.5rem); line-height: 1.12; letter-spacing: -.01em; }
+.lead { color: var(--soft); margin-top: 8px; max-width: 65ch; }
+#start { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 40px 80px; padding-block: 24px; }
+#start dl { margin: 0; align-self: center; }
+#start dt { font: 600 1.25rem/1.3 var(--sign); }
+#start dt i { display: inline-block; width: 16px; height: 16px; border-radius: 2px; margin-right: 10px; vertical-align: -1px; }
+#start dd { margin: 4px 0 0 26px; color: var(--soft); max-width: 44ch; }
+#start dd + dt { margin-top: 24px; }
+#start .lead { margin-block: 16px 24px; font-size: 1.0625rem; }
+#error { border: 1px solid var(--now); border-radius: 8px; padding: 12px 16px; margin-bottom: 24px; background: var(--panel); max-width: 80ch; }
+.note { color: var(--soft); margin-top: 12px; max-width: 80ch; }
+
+/* One cell per installed package. */
+#field { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 24px; --cell: 16px; }
+#field.many { --cell: 9px; gap: 2px; }
+#field.huge { --cell: 5px; gap: 1px; }
+:where(#field) i { width: var(--cell); height: var(--cell); border-radius: 2px; background: var(--waiting); transition: background-color .4s var(--ease), opacity .15s; }
+#field.checking i:not([class]) { animation: wait 1.6s ease-in-out infinite; }
+@keyframes wait { 50% { background: var(--clean); } }
+i.clean { background: var(--clean); }
+i.vulnerable { background: var(--ink); }
+i.fix-now { background: var(--now); }
+i.schedule { background: var(--schedule); }
+i.watch { background: var(--watch); }
+i.unchecked { background: transparent !important; box-shadow: inset 0 0 0 1px var(--soft); }
+#field.focus i:not(.on) { opacity: .25; }
+#legend { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 12px; padding: 0; list-style: none; font-size: .875rem; color: var(--soft); min-height: 1.5em; }
+#legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+
+.tier { display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; margin: 40px 0 12px; }
+.tier h2 { font-size: 1.25rem; }
+.tier.fix-now h2 { color: var(--now); } .tier.schedule h2 { color: var(--schedule); } .tier.watch h2 { color: var(--watch); }
+.tier p { color: var(--soft); font-size: .9375rem; }
+.list { list-style: none; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.list > li { padding: 20px 24px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px 24px; align-items: start; }
+.list > li + li { border-top: 1px solid var(--line); }
+.list > li > :not(.head, .draft) { grid-column: 1 / -1; }
+h3 { font-size: 1.25rem; line-height: 1.3; overflow-wrap: anywhere; }
+.why { color: var(--soft); font-size: .9375rem; margin-top: 4px; max-width: 75ch; }
+.commands { display: flex; gap: 8px 16px; align-items: center; justify-content: space-between; background: var(--bg); border-radius: 8px; padding: 6px 6px 6px 14px; }
+.commands ul { list-style: none; padding: 6px 0; min-width: 0; }
+.commands small { color: var(--soft); font-size: .8125rem; display: block; }
+.commands button { min-height: 36px; padding: 0 12px; font-size: .875rem; min-width: 76px; }
+.links { font-size: .9375rem; }
+summary { cursor: pointer; font-size: .9375rem; padding-block: 4px; width: fit-content; border-radius: 4px; }
+summary:hover { color: var(--act); }
+.scroll { overflow-x: auto; margin-top: 8px; }
+table { width: 100%; min-width: 520px; border-collapse: collapse; font-size: .875rem; }
+th, td { text-align: left; padding: 8px 16px 8px 0; border-top: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+th { font-weight: 600; border-top: 0; }
+
+aside { position: sticky; top: 24px; }
+aside h2 { font-size: 1.125rem; }
+#total { color: var(--soft); font-size: .875rem; font-variant-numeric: tabular-nums; }
+#log { list-style: none; padding: 0; margin-top: 12px; max-height: calc(100vh - 140px); overflow-y: auto; font-size: .875rem; scrollbar-width: thin; }
+#log li { padding: 8px 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; }
+#log span:last-of-type { color: var(--soft); font-variant-numeric: tabular-nums; }
+#log b { font-weight: 600; }
+#log code, #log p { grid-column: 1 / -1; color: var(--soft); font-size: .8125rem; }
+#log .bad { color: var(--now); }
+
+dialog { width: min(680px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: inherit; padding: 24px; box-shadow: 0 16px 48px rgb(0 0 0 / .2); }
+dialog::backdrop { background: rgb(12 18 30 / .5); }
+dialog h2 { font-size: 1.25rem; }
+dialog p { color: var(--soft); margin: 4px 0 16px; }
+dialog pre { margin: 0 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 45vh; overflow: auto; background: var(--bg); border-radius: 8px; padding: 16px; font: .8125rem/1.55 ui-monospace, Consolas, monospace; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; }
-.plain { background: transparent; color: inherit; border: 1px solid var(--soft); }
+
+@media (max-width: 900px) {
+  main.busy, #start { grid-template-columns: minmax(0, 1fr); }
+  aside { position: static; }
+  #log { max-height: none; }
+}
+@media (max-width: 600px) {
+  .bar > div, main { padding-inline: 16px; }
+  form { flex-wrap: wrap; flex-basis: 100%; }
+  label { flex-basis: 100%; }
+  main { padding-block: 24px 56px; }
+  .list > li { padding: 16px; grid-template-columns: minmax(0, 1fr); }
+  .draft { order: 1; justify-self: start; }
+  #field { --cell: 13px; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
-<main>
-  <h1>PatchFirst</h1>
-  <p class="lead">Find out which vulnerable npm packages to fix first, and why.</p>
-  <label for="repo">Public GitHub repo</label>
+<header class="bar"><div>
+  <span class="name">PatchFirst</span>
   <form id="form">
-    <input id="repo" placeholder="owner/name" autocomplete="off" spellcheck="false" required>
+    <label for="repo">Public GitHub repo</label>
+    <input id="repo" placeholder="owner/name" autocomplete="off" autocapitalize="off" spellcheck="false" required>
     <button id="go">Scan repo</button>
   </form>
-  <p id="status" role="status"></p>
-  <div id="result"></div>
-  <details id="calls" hidden>
-    <summary>Produck calls</summary>
-    <div class="scroll"><table>
-      <thead><tr><th>Tool</th><th>Route</th><th class="num">Calls</th><th>Outcome</th><th class="num">Try</th><th class="num">Time</th></tr></thead>
-      <tbody id="log"></tbody>
-    </table></div>
-  </details>
+</div></header>
+<main id="main">
+  <div>
+    <p id="error" role="alert" hidden></p>
+    <section id="start">
+      <div>
+      <h1>Find out which vulnerable npm packages to fix first</h1>
+      <p class="lead">PatchFirst checks every package in your lockfile for known vulnerabilities, sees which ones your code really uses, and turns the alerts into a short list of upgrades. It never posts to GitHub.</p>
+      <button id="demo" type="button">Scan the demo app</button>
+      </div>
+      <dl>
+        <dt><i class="fix-now"></i>Fix now</dt><dd>Ships to production, your code uses it, the risk is serious, and a fix exists</dd>
+        <dt><i class="schedule"></i>Schedule</dt><dd>Ships, but is lower risk, has no fix yet, or its use could not be confirmed</dd>
+        <dt><i class="watch"></i>Watch</dt><dd>Development only, or no import found</dd>
+      </dl>
+    </section>
+    <section id="scan" hidden>
+      <h1 id="title"></h1>
+      <p id="status" class="lead" role="status"></p>
+      <div id="field" role="img"></div>
+      <ul id="legend"></ul>
+      <div id="result"></div>
+    </section>
+  </div>
+  <aside id="calls" hidden>
+    <h2>Produck calls</h2>
+    <p id="total"></p>
+    <ol id="log"></ol>
+  </aside>
 </main>
 <dialog id="dialog" aria-labelledby="dialog-title">
   <h2 id="dialog-title"></h2>
@@ -77,60 +193,148 @@ const el = (tag, props = {}, ...children) => {
 };
 const link = (href, text) => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
 const TIERS = {
   'fix-now': ['Fix now', 'Your code uses these, the risk is serious, and a fix exists.'],
   schedule: ['Schedule', 'Lower risk, no fix yet, or use could not be confirmed.'],
   watch: ['Watch', 'Development only, or no import found.'],
 };
+const PROVIDERS = { produck: 'Route search', osv: 'OSV', tavily: 'Tavily', exa: 'Exa', github: 'GitHub' };
 
-function setStatus(text, isError = false) {
-  $('status').textContent = text;
-  $('status').className = isError ? 'error' : '';
+let cells = new Map();
+let calls = 0;
+
+function showError(message) {
+  $('error').textContent = message;
+  $('error').hidden = false;
 }
 
 function logCall(c) {
-  $('calls').hidden = false;
-  if (c.tool === 'wait') setStatus(c.message);
   const ok = c.status === 200 && !c.failed;
-  const outcome = ok ? c.message ?? 'OK' : `${c.failed ? `${c.failed} failed` : 'Failed'}${c.status ? ` (${c.status})` : ''}${c.message ? `: ${c.message}` : ''}`;
-  $('log').append(el('tr', {},
-    el('td', {}, c.tool), el('td', {}, el('code', {}, c.route)), el('td', { className: 'num' }, String(c.calls ?? 1)),
-    el('td', { className: ok ? '' : 'bad' }, outcome), el('td', { className: 'num' }, String(c.attempt ?? 1)),
-    el('td', { className: 'num' }, `${(c.ms / 1000).toFixed(1)} s`)));
+  if (c.tool === 'wait') $('status').textContent = c.message;
+  if (c.tool === 'execute') calls += c.calls ?? 1;
+  $('total').textContent = calls ? plural(calls, 'call') : '';
+  const outcome = ok ? c.message : `${c.failed ? `${c.failed} failed` : 'Failed'}${c.status ? ` (${c.status})` : ''}${c.message ? `: ${c.message}` : ''}`;
+  $('log').append(el('li', {},
+    el('span', {}, el('b', {}, PROVIDERS[c.provider] ?? c.provider), c.attempt > 1 ? `, try ${c.attempt}` : ''),
+    el('span', {}, `${c.tool === 'execute' ? `${plural(c.calls ?? 1, 'call')}, ` : ''}${seconds(c.ms)}`),
+    el('code', {}, c.route),
+    outcome ? el('p', { className: ok ? '' : 'bad' }, outcome) : null));
+  $('log').scrollTop = $('log').scrollHeight;
 }
 
-function card(repo, g) {
-  const top = g.findings[0];
-  const button = el('button', { type: 'button', onclick: () => draft(repo, g.title, button) }, 'Draft issue');
-  return el('article', {},
-    el('h3', {}, g.title),
-    el('ul', {}, ...top.reasons.map((r) => el('li', {}, r))),
-    g.evidence?.links.length ? el('p', {}, `Write-ups mentioning an exploit for ${g.evidence.cve}: `,
-      ...g.evidence.links.flatMap((l, i) => [i ? ', ' : '', link(l.url, new URL(l.url).host)])) : null,
-    el('details', {}, el('summary', {}, `${plural(g.findings.length, 'package')} to fix`),
-      el('ul', {}, ...g.findings.map((f) => el('li', {}, el('code', {}, `${f.name}@${f.version}`), ': ', el('code', {}, f.fix), ' ',
-        ...f.advisories.flatMap((a, i) => [i ? ', ' : '(', link(a.url, a.ids.find((id) => id.startsWith('CVE-')) ?? a.ids[0])]), ')')))),
-    button);
+function startField(packages) {
+  cells = new Map(packages.map((name) => [name, el('i', { title: name })]));
+  $('field').className = `checking${packages.length > 2500 ? ' huge' : packages.length > 600 ? ' many' : ''}`;
+  $('field').ariaLabel = `${plural(packages.length, 'package')} being checked`;
+  $('field').replaceChildren(...cells.values());
 }
 
-function show(r) {
-  const now = r.groups.filter((g) => g.tier === 'fix-now').length;
-  const clean = !r.vulnerable;
-  const summary = clean
-    ? (r.unchecked ? `No known vulnerabilities in the ${r.packages - r.unchecked} packages that could be checked.` : `No known vulnerabilities in ${plural(r.packages, 'package')}.`)
-    : `${plural(r.vulnerable, 'vulnerable package')}, ${plural(r.advisories, 'advisory').replace('advisorys', 'advisories')}. ${now ? `${plural(now, 'upgrade')} to make now.` : 'Nothing urgent.'}`;
+function drawLegend() {
+  const names = { 'fix-now': 'fix now', schedule: 'schedule', watch: 'watch', vulnerable: 'vulnerable', clean: 'no known vulnerability', unchecked: 'not checked' };
+  const counts = Object.groupBy(cells.values(), (cell) => cell.classList[0] ?? 'waiting');
+  const shown = Object.keys(names).filter((key) => counts[key]);
+  $('legend').replaceChildren(...shown.map((key) => el('li', {}, el('i', { className: key }), `${counts[key].length} ${names[key]}`)));
+  if (!counts.waiting) $('field').ariaLabel = `${plural(cells.size, 'package')}: ${shown.map((key) => `${counts[key].length} ${names[key]}`).join(', ')}`;
+}
+
+function commandsFor(g) {
+  const fixes = [...g.findings].sort((a, b) => b.direct - a.direct).map((f) => f.fix);
+  return [...new Set(fixes.filter((fix) => fix.startsWith('npm ')))].map((fix) => {
+    const [command, note] = fix.split('  (');
+    return { command, note: note?.replace(/\)$/, '') };
+  });
+}
+
+function fixBlock(g) {
+  const commands = commandsFor(g);
+  if (!commands.length) {
+    const blocked = g.findings.some((f) => f.fix.startsWith('Upgrade'));
+    return el('p', {}, blocked ? `Upgrade ${g.title}. The installed version does not accept the fixed packages.` : 'No fixed version yet.');
+  }
+  const copy = el('button', { type: 'button', className: 'plain', ariaLabel: `Copy commands for ${g.title}` }, 'Copy');
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(commands.map((c) => c.command).join('\n'));
+      copy.textContent = 'Copied';
+    } catch {
+      copy.textContent = 'Blocked';
+    }
+    setTimeout(() => { copy.textContent = 'Copy'; }, 1500);
+  };
+  return el('div', { className: 'commands' }, el('ul', {}, ...commands.map(({ command, note }) =>
+    el('li', {}, el('code', {}, command), note ? el('small', {}, note[0].toUpperCase() + note.slice(1)) : null))), copy);
+}
+
+function writeUps(g, searching) {
+  if (g.evidence?.links.length) {
+    return el('p', { className: 'links' }, `Write-ups mentioning an exploit for ${g.evidence.cve}: `,
+      ...g.evidence.links.flatMap((l, i) => [i ? ', ' : '', link(l.url, new URL(l.url).host)]));
+  }
+  return searching && g.tier === 'fix-now' ? el('p', { className: 'why' }, 'Searching for exploit write-ups…') : null;
+}
+
+function upgrade(repo, g, searching, open) {
+  const button = el('button', { type: 'button', className: 'draft', onclick: () => draft(repo, g.title, button) }, 'Draft issue');
+  if (g.tier !== 'fix-now') button.classList.add('plain');
+  const own = g.findings.map((f) => cells.get(`${f.name}@${f.version}`)).filter(Boolean);
+  const focus = (on) => () => {
+    $('field').classList.toggle('focus', on);
+    own.forEach((cell) => cell.classList.toggle('on', on));
+  };
+  return el('li', { onmouseenter: focus(true), onmouseleave: focus(false) },
+    el('div', { className: 'head' }, el('h3', {}, g.title), el('p', { className: 'why' }, `${g.findings[0].reasons.join('. ')}.`)),
+    button,
+    fixBlock(g),
+    writeUps(g, searching),
+    el('details', { open: open.has(g.title) }, el('summary', {}, `${plural(g.findings.length, 'vulnerable package')}`),
+      el('div', { className: 'scroll' }, el('table', {},
+        el('thead', {}, el('tr', {}, el('th', {}, 'Installed'), el('th', {}, 'How to fix'), el('th', {}, 'Advisories'))),
+        el('tbody', {}, ...g.findings.map((f) => el('tr', {},
+          el('td', {}, el('code', {}, `${f.name}@${f.version}`)), el('td', {}, f.fix),
+          el('td', {}, ...f.advisories.flatMap((a, i) => [i ? ', ' : '', link(a.url, a.ids.find((id) => id.startsWith('CVE-')) ?? a.ids[0])])))))))));
+}
+
+function headline(r) {
+  const now = r.groups.filter((g) => g.tier === 'fix-now');
+  if (!r.vulnerable) {
+    return r.unchecked
+      ? ['Nothing found so far', `No known vulnerabilities in the ${r.packages - r.unchecked} packages that could be checked in ${r.repo}.`]
+      : ['No known vulnerabilities', `All ${plural(r.packages, 'package')} in ${r.repo} were checked.`];
+  }
+  if (!now.length) return ['Nothing urgent to upgrade', `${plural(r.vulnerable, 'vulnerable package')} in ${r.repo}, none that need fixing now.`];
+  const covered = now.reduce((n, g) => n + g.findings.length, 0);
+  return [`Make ${plural(now.length, 'upgrade')} now`, `They cover ${covered} of the ${plural(r.vulnerable, 'vulnerable package')} in ${r.repo}.`];
+}
+
+function show(r, searching = false) {
+  // The same result arrives again once write-ups are in, so keep what the reader opened.
+  const open = new Set([...$('result').querySelectorAll('details[open]')].map((d) => d.closest('li').querySelector('h3').textContent));
+  const [title, status] = headline(r);
+  $('title').textContent = title;
+  $('status').textContent = status;
+  $('field').classList.remove('checking', 'focus');
+  for (const g of r.groups) {
+    for (const f of g.findings) {
+      const cell = cells.get(`${f.name}@${f.version}`);
+      if (cell && !cell.classList.contains('unchecked')) cell.className = g.tier;
+    }
+  }
+  drawLegend();
   $('result').replaceChildren(
-    el('p', { className: 'summary' }, summary),
-    ...r.notes.map((n) => el('p', { className: 'note' }, n)),
+    ...r.notes.map((n) => el('p', { className: 'note' }, `${n}.`)),
     ...Object.entries(TIERS).flatMap(([tier, [name, hint]]) => {
       const groups = r.groups.filter((g) => g.tier === tier);
-      return groups.length ? [el('h2', { className: tier }, `${name} (${groups.length})`), el('p', { className: 'hint' }, hint), ...groups.map((g) => card(r.repo, g))] : [];
+      return groups.length ? [
+        el('div', { className: `tier ${tier}` }, el('h2', {}, name), el('p', {}, hint)),
+        el('ul', { className: 'list' }, ...groups.map((g) => upgrade(r.repo, g, searching, open))),
+      ] : [];
     }));
 }
 
 async function draft(repo, group, button) {
   button.disabled = true;
-  button.textContent = 'Checking existing issues…';
+  button.textContent = 'Checking issues…';
   try {
     const response = await fetch(`/api/issue?${new URLSearchParams({ repo, group })}`);
     const d = await response.json();
@@ -145,21 +349,46 @@ async function draft(repo, group, button) {
     $('dialog-open').textContent = d.existing ? 'Open existing issue' : 'Review on GitHub';
     $('dialog').showModal();
   } catch (error) {
-    setStatus(error.message, true);
+    showError(error.message);
+    $('error').scrollIntoView({ block: 'center' });
   } finally {
     button.disabled = false;
     button.textContent = 'Draft issue';
   }
 }
 
+function onProgress({ text, packages, checked, result }) {
+  $('status').textContent = text;
+  if (packages) startField(packages);
+  if (checked) {
+    const list = [...cells.values()];
+    for (const [i, state] of checked) list[i].className = state;
+    drawLegend();
+  }
+  if (result) show(result, true);
+}
+
 $('dialog-close').onclick = () => $('dialog').close();
+$('demo').onclick = () => {
+  $('repo').value = 'Inward17/patchfirst-demo';
+  $('form').requestSubmit();
+};
 $('form').onsubmit = async (event) => {
   event.preventDefault();
+  const started = Date.now();
   $('go').disabled = true;
+  $('go').textContent = 'Scanning…';
+  $('start').hidden = $('error').hidden = true;
+  $('scan').hidden = $('calls').hidden = false;
+  $('main').className = 'busy';
+  $('field').replaceChildren();
+  $('legend').replaceChildren();
   $('result').replaceChildren();
   $('log').replaceChildren();
-  $('calls').hidden = true;
-  setStatus('Starting scan');
+  $('total').textContent = '';
+  calls = 0;
+  $('title').textContent = `Scanning ${$('repo').value.trim()}`;
+  $('status').textContent = 'Starting scan';
   try {
     const response = await fetch(`/api/scan?${new URLSearchParams({ repo: $('repo').value })}`);
     if (!response.ok) throw new Error((await response.json()).message);
@@ -175,17 +404,26 @@ $('form').onsubmit = async (event) => {
       for (const raw of events) {
         const [, type, data] = /^event: (.*)\ndata: (.*)$/s.exec(raw);
         const payload = JSON.parse(data);
-        if (type === 'progress') setStatus(payload.text);
+        if (type === 'progress') onProgress(payload);
         if (type === 'call') logCall(payload);
-        if (type === 'result') { finished = true; setStatus(`Scanned ${payload.repo}`); show(payload); }
+        if (type === 'result') { finished = true; show(payload); }
         if (type === 'failed') throw new Error(payload.message);
       }
     }
     if (!finished) throw new Error('The scan stopped early. Run it again');
+    $('total').textContent = `${plural(calls, 'call')}, scan took ${seconds(Date.now() - started)}`;
   } catch (error) {
-    setStatus(error instanceof TypeError ? 'PatchFirst is not running. Start it with npm start' : error.message, true);
+    showError(error instanceof TypeError && /fetch|network/i.test(error.message) ? 'PatchFirst is not running. Start it with npm start' : error.message);
+    $('field').classList.remove('checking');
+    // A ranking that already arrived is still good.
+    if (!$('result').childElementCount) {
+      $('scan').hidden = $('calls').hidden = true;
+      $('start').hidden = false;
+      $('main').className = '';
+    }
   } finally {
     $('go').disabled = false;
+    $('go').textContent = 'Scan repo';
   }
 };
 </script>

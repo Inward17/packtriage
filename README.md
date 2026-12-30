@@ -28,7 +28,7 @@ npm test
 | Find public write-ups about exploiting the worst ones | Tavily, then Exa | **Produck** |
 | Check whether the fix issue already exists | GitHub Issues | **Produck**, then direct |
 
-PatchFirst uses both Produck tools. `search` finds the routes when a scan starts, so no route ID is hardcoded, and it skips routes that need a login. `execute` runs up to 40 calls in one request and trims the replies inside Produck, so only the needed fields come back.
+PatchFirst uses both Produck tools. `search` finds the routes when a scan starts, so no route ID is hardcoded, and it skips routes that need a login. `execute` runs up to 40 calls in one request and trims the replies inside Produck, so only the needed fields come back. Four of those requests run at once, routes are searched while the repo downloads, and the ranking appears before the write-up search ends.
 
 ## How it ranks
 
@@ -40,7 +40,7 @@ There is no hidden score. Packages are grouped by the direct dependency that bri
 
 ## When something fails
 
-- **Timeouts, rate limits, server errors:** retried with backoff, for the failed calls only. Produck's own wait time is respected.
+- **Timeouts, rate limits, server errors:** retried with backoff, for the failed calls only. Produck's own wait time is respected, and one wait holds back every request instead of letting the others fail too.
 - **Bad key or bad request:** not retried. You get a message saying what to fix.
 - **Tavily down:** Exa takes over. If both fail, the ranking still works and the page says what is missing.
 - **OSV down:** the scan fails. It never reports "no vulnerabilities" for packages it could not check; those are counted and listed.

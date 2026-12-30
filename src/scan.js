@@ -6,7 +6,7 @@ import { withRetry } from './retry.js';
 
 // Produck rate-limits bursts, so stay well under what it accepts at once.
 const BATCH = 40;
-const PARALLEL = 2;
+const PARALLEL = 4;
 const CACHE_MS = 60 * 60 * 1000;
 const cache = new Map();
 const EVIDENCE_LIMIT = 4;
@@ -47,36 +47,48 @@ async function matchVulnerabilities(router, packages, progress) {
   const found = new Map();
   const unchecked = [];
   const key = (p) => `${p.name}@${p.version}`;
-  let queue = [];
-  for (const p of packages) {
+  const queue = [];
+  const known = [];
+  packages.forEach((p, i) => {
     const hit = cache.get(key(p));
     if (!hit || Date.now() - hit.at > CACHE_MS) {
       cache.delete(key(p));
-      queue.push({ p, token: null });
-    } else if (hit.vulns.length) found.set(p, hit.vulns);
-  }
-  let done = packages.length - queue.length;
-  while (queue.length) {
-    const next = [];
-    const checkGroup = async (group) => {
+      queue.push({ p, i, token: null });
+      return;
+    }
+    if (hit.vulns.length) found.set(p, hit.vulns);
+    known.push([i, hit.vulns.length ? 'vulnerable' : 'clean']);
+  });
+  let done = 0;
+  const report = (checked) => {
+    done += checked.length;
+    progress(`Checked ${done} of ${packages.length} packages`, { checked });
+  };
+  if (known.length) report(known);
+
+  // Each worker takes the next batch as soon as it is free. Extra result pages rejoin the queue.
+  const work = async () => {
+    while (queue.length) {
+      const group = queue.splice(0, BATCH);
       const replies = await router.callMany('vulnerabilities', group.map(({ p, token }) => ({
         body: { package: { name: p.name, ecosystem: 'npm' }, version: p.version, ...(token && { page_token: token }) },
       })), projectOsv);
-      replies.forEach((reply, i) => {
-        const { p } = group[i];
+      const checked = [];
+      replies.forEach((reply, k) => {
+        const { p, i } = group[k];
         if (!reply.ok) {
-          unchecked.push(`${p.name}@${p.version}`);
+          unchecked.push(key(p));
+          checked.push([i, 'unchecked']);
           return;
         }
         if (reply.data.vulns.length) found.set(p, [...(found.get(p) ?? []), ...reply.data.vulns]);
-        if (reply.data.next) next.push({ p, token: reply.data.next });
+        if (reply.data.next) queue.push({ p, i, token: reply.data.next });
+        else checked.push([i, found.has(p) ? 'vulnerable' : 'clean']);
       });
-      done += group.length;
-      progress(`Checked ${Math.min(done, packages.length)} of ${packages.length} packages`);
-    };
-    for (const groups of chunk(chunk(queue, BATCH), PARALLEL)) await Promise.all(groups.map(checkGroup));
-    queue = next;
-  }
+      report(checked);
+    }
+  };
+  await Promise.all(Array.from({ length: PARALLEL }, work));
   const failed = new Set(unchecked);
   for (const p of packages) {
     if (!failed.has(key(p)) && !cache.has(key(p))) cache.set(key(p), { at: Date.now(), vulns: found.get(p) ?? [] });
@@ -87,11 +99,11 @@ async function matchVulnerabilities(router, packages, progress) {
 /** Exploit likelihood from FIRST's public EPSS feed. Produck has no route for it. */
 async function loadEpss(cves, retry) {
   const scores = new Map();
-  for (const group of chunk(cves, 80)) {
+  await Promise.all(chunk(cves, 80).map(async (group) => {
     const { data } = await withRetry(async () =>
       (await request(`https://api.first.org/data/v1/epss?cve=${group.join(',')}`)).json(), retry);
     for (const row of data) scores.set(row.cve, Number(row.percentile));
-  }
+  }));
   return scores;
 }
 
@@ -163,12 +175,15 @@ async function addEvidence(router, groups, notes) {
 export async function scan(target, { router, progress = () => {}, retry } = {}) {
   const notes = [];
   progress(`Downloading ${target.owner}/${target.repo}`);
+  // Find routes while the repo downloads. A failure surfaces on the first call that needs one.
+  router.routes().catch(() => {});
   const { lockfile, otherLockfiles, sources, manifests } = await loadRepo(target, retry);
   if (otherLockfiles.length) notes.push(`Only ${lockfile.path} was scanned. Not scanned: ${otherLockfiles.slice(0, 5).join(', ')}${otherLockfiles.length > 5 ? ` and ${otherLockfiles.length - 5} more` : ''}`);
 
   const packages = parseLockfile(lockfile.text).filter((p) => semver.valid(p.version))
     // Shipped packages first: if a limit cuts the scan short, they matter most.
     .sort((a, b) => a.dev - b.dev);
+  progress(`Checking ${packages.length} packages`, { packages: packages.map((p) => `${p.name}@${p.version}`) });
   const { found, unchecked } = await matchVulnerabilities(router, packages, progress);
   if (unchecked.length === packages.length && packages.length) {
     throw new Error('The vulnerability database did not answer, so nothing was checked. Try again in a few minutes');
@@ -200,11 +215,13 @@ export async function scan(target, { router, progress = () => {}, retry } = {}) 
   });
 
   const groups = groupFindings(findings);
-  progress('Searching for public exploit write-ups');
-  await addEvidence(router, groups, notes);
-  return {
+  const result = {
     repo: `${target.owner}/${target.repo}`, lockfile: lockfile.path, scannedAt: new Date().toISOString(),
     packages: packages.length, unchecked: unchecked.length, vulnerable: findings.length,
     advisories: findings.reduce((n, f) => n + f.advisories.length, 0), groups, notes,
   };
+  // The ranking is final here. Write-ups only add links, so do not make people wait for them.
+  progress('Searching for public exploit write-ups', { result });
+  await addEvidence(router, groups, notes);
+  return result;
 }
