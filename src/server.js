@@ -7,6 +7,8 @@ import { CallError } from './retry.js';
 import { scan } from './scan.js';
 
 const PORT = Number(process.env.PORT) || 4310;
+// Docker sets HOST, because a container cannot be reached on its own 127.0.0.1.
+const HOST = process.env.HOST === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1';
 const HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
 const page = await readFile(new URL('../public/index.html', import.meta.url));
 const simulateDown = process.env.PACKTRIAGE_SIMULATE_DOWN?.split(',') ?? [];
@@ -86,4 +88,7 @@ createServer(async (req, res) => {
     if (!res.headersSent) json(res, error.status >= 400 ? error.status : 500, { message: error.message });
     else res.end();
   }
-}).listen(PORT, '127.0.0.1', () => console.log(`PackTriage is running at http://localhost:${PORT}`));
+}).listen(PORT, HOST, () => console.log(`PackTriage is running at http://localhost:${PORT}`));
+
+// In a container Node is process 1, which ignores these signals unless they are handled.
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(0));

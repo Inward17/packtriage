@@ -1,0 +1,7 @@
+services:
+  packtriage:
+    build: .
+    ports: ["127.0.0.1:4310:4310"]
+    environment:
+      PRODUCK_API_KEY: ${PRODUCK_API_KEY:?Set PRODUCK_API_KEY first}
+      PACKTRIAGE_SIMULATE_DOWN:

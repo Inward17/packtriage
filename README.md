@@ -18,6 +18,17 @@ node src/cli.js owner/name           # or use the command line
 npm test
 ```
 
+### With Docker
+
+Set `PRODUCK_API_KEY` as above, or put it in a `.env` file, then:
+
+```sh
+docker compose up --build             # http://localhost:4310
+docker compose run --rm packtriage node src/cli.js owner/name
+```
+
+The key is passed in when the container starts. It is never stored in the image, and the page is only reachable from your own computer.
+
 ## How a scan works
 
 | Step | Source | Reached through |

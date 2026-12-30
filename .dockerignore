@@ -1,0 +1,6 @@
+# Only what the image needs, so keys and local files can never end up in it.
+*
+!package.json
+!package-lock.json
+!src
+!public

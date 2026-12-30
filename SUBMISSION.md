@@ -19,7 +19,7 @@ Paste a public GitHub repo. PackTriage checks every installed package, then sort
 
 On the demo app, the alerts become **4 upgrades to make now** and 2 to watch. Each one shows a severity score out of 100 (the official CVSS score times ten), what the threat could do in plain words, its reasons, the exact command to run, and a ready-written GitHub issue. You review and submit the issue yourself.
 
-It reads npm, pnpm, Yarn, uv, Poetry, Pipenv and pip files.
+It reads npm, pnpm, Yarn, uv, Poetry, Pipenv and pip files, and runs with Node or Docker.
 
 ## How it uses Produck
 
