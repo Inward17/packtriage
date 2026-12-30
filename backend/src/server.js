@@ -23,10 +23,12 @@ const json = (res, status, data) => {
   res.end(JSON.stringify(data));
 };
 
-async function withRouter(log, fn) {
+async function withRouter(log, fn, { signal, aborted = new Promise(() => {}) } = {}) {
   const tools = await connect();
   try {
-    return await fn(new Router(tools, { log, simulateDown, routes }));
+    signal?.throwIfAborted();
+    // Closing the connection below also drops the calls still in flight.
+    return await Promise.race([aborted, fn(new Router(tools, { log, simulateDown, routes, signal }))]);
   } finally {
     await tools.close().catch(() => {});
   }
@@ -36,18 +38,24 @@ async function handleScan(url, res) {
   const target = parseRepo(url.searchParams.get('repo') ?? '');
   if (scanning) throw new CallError('A scan is already running. Wait for it to finish', { status: 409 });
   scanning = true;
+  // The page was closed or the scan cancelled: stop spending Produck credits and let the next scan start.
+  const stop = new AbortController();
+  const { signal } = stop;
+  const aborted = new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  aborted.catch(() => {});
+  res.on('close', () => stop.abort());
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
-  const send = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  const send = (event, data) => signal.aborted || res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   try {
-    const result = await withRouter((entry) => send('call', entry), (router) =>
+    const result = await Promise.race([aborted, withRouter((entry) => send('call', entry), (router) =>
       scan(target, { router, progress: (text, extra) => {
         if (extra?.result) results.set(extra.result.repo, extra.result);
         send('progress', { text, ...extra });
-      } }));
+      } }), { signal, aborted })]);
     results.set(result.repo, result);
     send('result', result);
   } catch (error) {
-    if (!(error instanceof CallError)) console.error(error);
+    if (!(error instanceof CallError) && !signal.aborted) console.error(error);
     send('failed', { message: error.message });
   } finally {
     scanning = false;

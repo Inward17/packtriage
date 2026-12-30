@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parsePnpm, parseYarn } from '../src/lockfile.js';
-import { chooseLocks } from '../src/managers.js';
+import { chooseLocks, MANAGERS } from '../src/managers.js';
 import { findPythonUsage, parsePipfile, parsePoetry, parseRequirements, parseUv, pep440 } from '../src/python.js';
 import { fixFor, fixStep, groupFindings } from '../src/scan.js';
 
@@ -203,4 +203,39 @@ test('picks one lockfile per language and keeps their groups apart', () => {
   assert.deepEqual(others, ['web/package-lock.json', 'docs/uv.lock']);
   const f = (manager) => ({ name: 'redis', manager, tier: 'watch', via: ['redis'], direct: true, severity: 'high', epss: 0 });
   assert.equal(groupFindings([f('npm'), f('uv')]).length, 2);
+});
+
+test('every manager gives a fix for direct and indirect packages', () => {
+  for (const manager of Object.keys(MANAGERS)) {
+    for (const direct of [true, false]) {
+      const fix = fixStep({ name: 'x', version: '1.0.0', target: '1.2.0', direct, dev: false, via: ['a'], requiredBy: [{ parent: 'a@1.0.0', range: null }], manager });
+      assert.match(fix, /\bx\b/, `${manager} direct=${direct}`);
+    }
+  }
+});
+
+test('poetry.lock keeps both versions when a package is locked twice', () => {
+  const text = `
+[[package]]
+name = "app-dep"
+version = "1.0"
+[package.dependencies]
+numpy = ">=2.0"
+[[package]]
+name = "numpy"
+version = "1.26.4"
+[[package]]
+name = "numpy"
+version = "2.1.0"
+`;
+  const manifests = [{ path: 'pyproject.toml', text: '[tool.poetry.dependencies]\napp-dep = "*"\n' }];
+  const list = MANAGERS.poetry.parse({ text, manifests });
+  assert.deepEqual(list.filter((p) => p.name === 'numpy').map((p) => [p.version, p.via.join()]), [['1.26.4', ''], ['2.1.0', 'app-dep']]);
+});
+
+test('Pipfile.lock marks only what the Pipfile lists as direct', () => {
+  const text = JSON.stringify({ default: { flask: { version: '==2.0.0' }, werkzeug: { version: '==2.0.0' } }, develop: { pytest: { version: '==7.0.0' } } });
+  const manifests = [{ path: 'Pipfile', text: '[packages]\nFlask = "*"\n[dev-packages]\npytest = "*"\n' }];
+  assert.deepEqual(MANAGERS.pipenv.parse({ text, manifests }).map((p) => [p.name, p.direct, p.via.join()]), [['flask', true, 'flask'], ['werkzeug', false, ''], ['pytest', true, 'pytest']]);
+  assert.ok(MANAGERS.pipenv.parse({ text, manifests: [] }).every((p) => p.direct));
 });

@@ -123,3 +123,11 @@ test('a scan does not inherit a route search that is still running', async () =>
   const { router } = setup(async () => ({ status: 200, body: {} }), { routes });
   assert.equal((await router.routes()).vulnerabilities, 'osv:q');
 });
+
+test('an aborted scan makes no more calls and does not carry on with partial results', async () => {
+  const stop = new AbortController();
+  let calls = 0;
+  const { router } = setup(async () => { calls++; stop.abort(); return { status: 503, body: {} }; }, { signal: stop.signal });
+  await assert.rejects(router.callMany('vulnerabilities', [{ n: 1 }], project), { name: 'AbortError' });
+  assert.equal(calls, 1);
+});

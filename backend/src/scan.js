@@ -125,7 +125,7 @@ export function fixStep({ name, version, direct, dev, via = [], target, required
   if (!blockers.length) {
     // Some lockfiles leave out which versions a parent accepts.
     const unsure = requiredBy.some(({ range }) => range === null || versions.satisfies(target, range) === null);
-    return `${update(name, { classic })}${unsure && via.length ? `  (if it stays on the old version, upgrade ${via.length > MANY ? 'the packages that pull it in' : via.join(' and ')})` : ''}`;
+    return `${update(name, { classic, target })}${unsure && via.length ? `  (if ${manager === 'pip' ? 'pip reports a conflict' : 'it stays on the old version'}, upgrade ${via.length > MANY ? 'the packages that pull it in' : via.join(' and ')})` : ''}`;
   }
   const ranges = [...new Set(blockers.map((b) => b.range))].join(' or ');
   return `Upgrade ${blockers.map((b) => b.parent).join(' and ')} (${blockers.length > 1 ? 'they accept' : 'it accepts'} only ${name} ${ranges})`;

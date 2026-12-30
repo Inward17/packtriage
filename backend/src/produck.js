@@ -61,6 +61,7 @@ const isRateLimit = (r) => r.status === 429 || (r.status === 403 && /rate limit/
 /**
  * Finds routes with `search` and calls them with `execute`.
  * `simulateDown` lists providers to treat as failing, for demos and tests.
+ * Aborting `signal` stops any further calls.
  * Pass the same `routes` object to several routers to share what `search` found for an hour.
  */
 export class Router {
@@ -71,8 +72,10 @@ export class Router {
   #log;
   #down;
   #retry;
+  #signal;
 
-  constructor(tools, { log = () => {}, simulateDown = [], retry = {}, routes = {} } = {}) {
+  constructor(tools, { log = () => {}, simulateDown = [], retry = {}, routes = {}, signal } = {}) {
+    this.#signal = signal;
     this.#tools = tools;
     this.#log = log;
     this.#down = new Set(simulateDown);
@@ -133,6 +136,8 @@ export class Router {
       // Batches share one limit, so when one is told to wait they all do.
       const hold = this.#resumeAt - Date.now();
       if (hold > 0) await sleep(hold);
+      // Not a CallError, so it is never retried and ends the whole scan.
+      this.#signal?.throwIfAborted();
       const started = Date.now();
       let replies;
       if (this.#down.has(provider)) {

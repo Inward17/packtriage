@@ -29,7 +29,8 @@ export const MANAGERS = {
   pipenv: { ...python, file: /^Pipfile\.lock$/, parse: parsePipfile,
     install: (n, v, dev) => `pipenv install ${dev ? '--dev ' : ''}"${n}>=${v}"`, update: (n) => `pipenv update ${n}` },
   pip: { ...python, parse: parseRequirements,
-    install: (n, v) => `Set ${n}==${v} in your requirements file, then run pip install -r on it` },
+    install: (n, v) => `Set ${n}==${v} in your requirements file, then run pip install -r on it`,
+    update: (n, { target }) => MANAGERS.pip.install(n, target) },
 };
 
 const folder = (path) => path.slice(0, path.split(', ')[0].lastIndexOf('/') + 1);

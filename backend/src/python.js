@@ -90,7 +90,15 @@ export function parseUv({ text }) {
 
 export function parsePoetry({ text, manifests }) {
   const packages = toml(text, 'poetry.lock').package ?? [];
-  const nodes = new Map(packages.map((p) => [pypiName(p.name), { name: pypiName(p.name), version: p.version, entry: p }]));
+  // One name can be locked twice, for different Python versions or platforms.
+  const nodes = new Map();
+  const byName = new Map();
+  for (const p of packages) {
+    const name = pypiName(p.name);
+    const id = `${name}@${p.version}`;
+    nodes.set(id, { name, version: p.version, entry: p });
+    byName.set(name, [...(byName.get(name) ?? []), id]);
+  }
   const project = toml(manifests.find((m) => /(?:^|\/)pyproject\.toml$/.test(m.path))?.text ?? '', 'pyproject.toml');
   const { poetry = {} } = project.tool ?? {};
   const groups = Object.entries(poetry.group ?? {}).map(([name, g]) => [Object.keys(g.dependencies ?? {}), name === 'main']);
@@ -101,17 +109,22 @@ export function parsePoetry({ text, manifests }) {
     [Object.values(project['dependency-groups'] ?? {}).flat().filter((d) => typeof d === 'string').map(requirementName), false],
     [Object.keys(poetry['dev-dependencies'] ?? {}), false],
     ...groups,
-  ].flatMap(([names, ships]) => names.map((name) => ({ label: pypiName(name), id: pypiName(name), ships })));
+  ].flatMap(([names, ships]) => names.map(pypiName).flatMap((name) => (byName.get(name) ?? []).map((id) => ({ label: name, id, ships }))));
   const range = (spec) => (typeof spec === 'string' ? spec : Array.isArray(spec) ? null : spec?.version ?? null);
   return trace({
     nodes, roots,
-    next: (id) => Object.entries(nodes.get(id).entry.dependencies ?? {}).map(([name, spec]) => [pypiName(name), range(spec)]),
+    next: (id) => Object.entries(nodes.get(id).entry.dependencies ?? {}).flatMap(([name, spec]) => {
+      const accepted = range(spec);
+      const all = byName.get(pypiName(name)) ?? [];
+      const fits = all.filter((child) => !accepted || !pep440.valid(nodes.get(child).version) || pep440.satisfies(nodes.get(child).version, accepted) !== false);
+      return (fits.length ? fits : all).map((child) => [child, accepted]);
+    }),
   });
 }
 
-const flat = (name, version, dev) => ({ name: pypiName(name), version, dev, direct: true, traced: false, via: [pypiName(name)], requiredBy: [] });
+const flat = (name, version, dev) => ({ name: pypiName(name), version, dev, direct: true, via: [pypiName(name)], requiredBy: [] });
 
-export function parsePipfile({ text }) {
+export function parsePipfile({ text, manifests = [] }) {
   let lock;
   try {
     lock = JSON.parse(text);
@@ -121,7 +134,13 @@ export function parsePipfile({ text }) {
   const read = (section, dev) => Object.entries(lock[section] ?? {})
     .filter(([, p]) => p.version).map(([name, p]) => flat(name, p.version.replace(/^==/, ''), dev));
   const main = read('default', false);
-  return [...main, ...read('develop', true).filter((d) => !main.some((m) => m.name === d.name))];
+  const list = [...main, ...read('develop', true).filter((d) => !main.some((m) => m.name === d.name))];
+  const pipfile = manifests.find((m) => /(?:^|\/)Pipfile$/.test(m.path));
+  if (!pipfile) return list;
+  // The lockfile does not say what pulls a package in, only the Pipfile says what the project asked for.
+  const project = toml(pipfile.text, 'Pipfile');
+  const listed = new Set([project.packages, project['dev-packages']].flatMap((group) => Object.keys(group ?? {})).map(pypiName));
+  return list.map((p) => (listed.has(p.name) ? p : { ...p, direct: false, via: [] }));
 }
 
 /**

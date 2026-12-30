@@ -65,7 +65,13 @@ main.busy { display: grid; grid-template-columns: minmax(0, 1fr) 304px; gap: 48p
 h1 { font-size: clamp(1.75rem, 1.2rem + 2vw, 2.5rem); line-height: 1.12; letter-spacing: -.01em; }
 .lead { color: var(--soft); margin-top: 8px; max-width: 65ch; }
 #start { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 40px 80px; padding-block: 24px; }
-#start button { margin-top: 24px; }
+#title:focus { outline: none; }
+#cancel { margin-top: 16px; }
+#demo { margin-top: 20px; }
+#start form { flex-wrap: wrap; margin-top: 28px; max-width: 560px; }
+#start label { flex-basis: 100%; font-weight: 600; }
+#start input { height: 52px; font-size: 1.125rem; max-width: none; box-shadow: inset 0 0 0 1px var(--soft); }
+#start form button { min-height: 52px; padding-inline: 24px; }
 #start dl { margin: 0; align-self: center; }
 #start dt { font: 600 1.25rem/1.3 var(--sign); }
 #start dt i { display: inline-block; width: 16px; height: 16px; border-radius: 2px; margin-right: 10px; vertical-align: -1px; }
@@ -119,6 +125,9 @@ td b { font-variant-numeric: tabular-nums; }
 .commands ul { list-style: none; padding: 6px 0; min-width: 0; }
 .commands small { color: var(--soft); font-size: .8125rem; display: block; }
 .commands button { min-height: 36px; padding: 0 12px; font-size: .875rem; min-width: 76px; }
+.run { margin-top: 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px 24px; }
+.run h2 { font-size: 1.25rem; }
+.run .commands { margin-top: 12px; }
 .links { font-size: .9375rem; }
 summary { cursor: pointer; font-size: .9375rem; padding-block: 4px; width: fit-content; border-radius: 4px; }
 summary:hover { color: var(--act); }
@@ -164,13 +173,8 @@ dialog pre { margin: 0 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; m
 </style>
 </head>
 <body>
-<header class="bar"><div>
+<header class="bar"><div id="bar">
   <span class="name">PackTriage</span>
-  <form id="form">
-    <label for="repo">Public GitHub repo</label>
-    <input id="repo" placeholder="owner/name" autocomplete="off" autocapitalize="off" spellcheck="false" required>
-    <button id="go">Scan repo</button>
-  </form>
   <button id="theme" type="button"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g></svg></button>
 </div></header>
 <main id="main">
@@ -180,8 +184,14 @@ dialog pre { margin: 0 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; m
       <div>
       <h1>Find out which vulnerable packages to fix first</h1>
       <p class="lead">PackTriage checks every package in your lockfile for known vulnerabilities, sees which ones your code really uses, and turns the alerts into a short list of upgrades. It never posts to GitHub.</p>
+      <!-- Moves into the header while results are on screen. -->
+      <div id="form-home"><form id="form">
+        <label for="repo">Public GitHub repo</label>
+        <input id="repo" placeholder="owner/name" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+        <button id="go">Scan repo</button>
+      </form></div>
       <p class="lead">Works with npm, pnpm, Yarn, uv, Poetry, Pipenv and pip.</p>
-      <button id="demo" type="button">Scan the demo app</button>
+      <button id="demo" class="plain" type="button">Try it on the demo app</button>
       </div>
       <dl>
         <dt><i class="fix-now"></i>Fix now</dt><dd>Ships to production, your code uses it, the risk is serious, and a fix exists</dd>
@@ -190,8 +200,9 @@ dialog pre { margin: 0 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; m
       </dl>
     </section>
     <section id="scan" hidden>
-      <h1 id="title"></h1>
+      <h1 id="title" tabindex="-1"></h1>
       <p id="status" class="lead" role="status"></p>
+      <button id="cancel" class="plain" type="button" hidden>Cancel scan</button>
       <div id="field" role="img"></div>
       <p id="caption" class="lead"></p>
       <ul id="legend"></ul>
@@ -230,6 +241,8 @@ const PROVIDERS = { produck: 'Route search', osv: 'OSV', tavily: 'Tavily', exa: 
 
 let cells = [];
 let calls = 0;
+let stop = null;
+let latest = null;
 
 function showError(message) {
   $('error').textContent = message;
@@ -283,7 +296,11 @@ function fixBlock(g) {
     if (steps.length) return el('div', {}, ...steps.map((step) => el('p', {}, `${step.replace(/ {2}\((.)(.*)\)$/, (_, first, rest) => `. ${first.toUpperCase()}${rest}`)}.`)));
     return el('p', {}, blocked ? `Upgrade ${g.title}. The installed version does not accept the fixed packages.` : 'No fixed version yet.');
   }
-  const copy = el('button', { type: 'button', className: 'plain', ariaLabel: `Copy commands for ${g.title}` }, 'Copy');
+  return commandBlock(commands, `Copy commands for ${g.title}`);
+}
+
+function commandBlock(commands, label) {
+  const copy = el('button', { type: 'button', className: 'plain', ariaLabel: label }, 'Copy');
   copy.onclick = async () => {
     try {
       await navigator.clipboard.writeText(commands.map((c) => c.command).join('\n'));
@@ -295,6 +312,17 @@ function fixBlock(g) {
   };
   return el('div', { className: 'commands' }, el('ul', {}, ...commands.map(({ command, note }) =>
     el('li', {}, el('code', {}, command), note ? el('small', {}, note[0].toUpperCase() + note.slice(1)) : null))), copy);
+}
+
+/** Every Fix now command in one place, so they can be copied together. */
+function runNow(r) {
+  const groups = r.groups.filter((g) => g.tier === 'fix-now');
+  const commands = [...new Map(groups.flatMap(commandsFor).map((c) => [c.command, c])).values()];
+  if (commands.length < 2) return null;
+  const manual = groups.filter((g) => !commandsFor(g).length).length;
+  return el('section', { className: 'run' }, el('h2', {}, 'Run these now'),
+    el('p', { className: 'why' }, `In the folder with ${r.lockfiles.join(' or ')}.${manual ? ` ${plural(manual, 'more upgrade')} below must be done by hand.` : ''}`),
+    commandBlock(commands, 'Copy all commands'));
 }
 
 function writeUps(g, searching) {
@@ -358,6 +386,7 @@ function headline(r) {
 function show(r, searching = false) {
   // The same result arrives again once write-ups are in, so keep what the reader opened.
   const open = new Set([...$('result').querySelectorAll('details[open]')].map((d) => `${d.closest('.list > li').id} ${d.className}`));
+  latest = r;
   const [title, status] = headline(r);
   $('title').textContent = title;
   $('status').textContent = status;
@@ -370,6 +399,7 @@ function show(r, searching = false) {
   }
   drawLegend();
   $('result').replaceChildren(...[
+    runNow(r),
     r.vulnerable ? el('p', { className: 'note' }, 'Sorted by severity, out of 100. This is the official CVSS score times ten.') : null,
     ...r.notes.map((n) => el('p', { className: 'note' }, `${n}.`)),
     ...Object.entries(TIERS).flatMap(([tier, [name, hint]]) => {
@@ -431,6 +461,7 @@ $('theme').onclick = () => {
 };
 systemDark.onchange = drawTheme;
 drawTheme();
+$('cancel').onclick = () => stop?.abort();
 $('dialog-close').onclick = () => $('dialog').close();
 $('demo').onclick = () => {
   $('repo').value = 'Inward17/packtriage-demo';
@@ -444,6 +475,11 @@ $('form').onsubmit = async (event) => {
   $('start').hidden = $('error').hidden = true;
   $('scan').hidden = $('calls').hidden = false;
   $('main').className = 'busy';
+  $('bar').insertBefore($('form'), $('theme'));
+  $('cancel').hidden = false;
+  $('title').focus();
+  stop = new AbortController();
+  latest = null;
   $('field').replaceChildren();
   $('legend').replaceChildren();
   $('caption').textContent = '';
@@ -454,7 +490,7 @@ $('form').onsubmit = async (event) => {
   $('title').textContent = `Scanning ${$('repo').value.trim()}`;
   $('status').textContent = 'Starting scan';
   try {
-    const response = await fetch(`/api/scan?${new URLSearchParams({ repo: $('repo').value })}`);
+    const response = await fetch(`/api/scan?${new URLSearchParams({ repo: $('repo').value })}`, { signal: stop.signal });
     if (!response.ok) throw new Error((await response.json()).message);
     let buffer = '';
     let finished = false;
@@ -477,15 +513,19 @@ $('form').onsubmit = async (event) => {
     if (!finished) throw new Error('The scan stopped early. Run it again');
     $('total').textContent = `${plural(calls, 'call')}, scan took ${seconds(Date.now() - started)}`;
   } catch (error) {
-    showError(error instanceof TypeError && /fetch|network/i.test(error.message) ? 'PackTriage is not running. Start it with npm start' : error.message);
+    if (!stop.signal.aborted) showError(error instanceof TypeError && /fetch|network/i.test(error.message) ? 'PackTriage is not running. Start it with npm start' : error.message);
     $('field').classList.remove('checking');
-    // A ranking that already arrived is still good.
-    if (!$('result').childElementCount) {
+    // A ranking that already arrived is still good. Show it again without "Searching…".
+    if (latest) show(latest);
+    else {
+      $('form-home').append($('form'));
       $('scan').hidden = $('calls').hidden = true;
       $('start').hidden = false;
       $('main').className = '';
+      $('repo').focus();
     }
   } finally {
+    $('cancel').hidden = true;
     $('go').disabled = false;
     $('go').textContent = 'Scan repo';
   }

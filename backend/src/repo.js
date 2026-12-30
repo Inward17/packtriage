@@ -95,7 +95,7 @@ export async function loadRepo({ owner, repo }, retry) {
     const path = file.path.slice(file.path.indexOf('/') + 1);
     if (SKIP.test(path)) continue;
     if (LOCKFILE.test(path)) lockfiles.push({ path, text: file.text() });
-    else if (/(?:^|\/)(?:package\.json|pyproject\.toml)$/.test(path)) manifests.push({ path, text: file.text() });
+    else if (/(?:^|\/)(?:package\.json|pyproject\.toml|Pipfile)$/.test(path)) manifests.push({ path, text: file.text() });
     else if (TEST.test(path)) continue;
     else if (path.endsWith('.py')) python.push(file.text());
     else if (SOURCE.test(path)) sources.push(file.text());
