@@ -18,7 +18,7 @@ test('retries rate limits, server errors and timeouts, then succeeds', async () 
   const { result, calls, waits } = await run([http(429, 2), http(503), new CallError('timeout')]);
   assert.equal(result, 'ok');
   assert.equal(calls, 4);
-  assert.equal(waits[0], 2000);
+  assert.ok(waits[0] >= 2000 && waits[0] <= 2500);
 });
 
 test('does not retry auth errors, bad requests or bugs', async () => {

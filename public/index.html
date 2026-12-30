@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PatchFirst</title>
+<style>
+:root { color-scheme: light dark; --bg: light-dark(#f6f7f4, #14171a); --panel: light-dark(#fff, #1c2024); --ink: light-dark(#1b2320, #e9ece8); --soft: light-dark(#5a655f, #9aa59f); --line: light-dark(#d9ded8, #30363b); --now: light-dark(#b3261e, #ff8a7a); --later: light-dark(#8a5a00, #e8b04b); --watch: light-dark(#4b6472, #93b1c1); --act: light-dark(#14532d, #8fd3a6); --act-ink: light-dark(#fff, #10231a); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 860px; margin: 0 auto; padding: 48px 20px 80px; }
+h1 { font-size: 2rem; margin: 0; letter-spacing: -.02em; }
+.lead { color: var(--soft); margin: 4px 0 24px; }
+form { display: flex; gap: 8px; }
+label { font-weight: 600; display: block; margin-bottom: 6px; }
+input { flex: 1; min-width: 0; font: inherit; padding: 10px 12px; border: 1px solid var(--soft); border-radius: 6px; background: var(--panel); color: inherit; }
+button, .button { font: inherit; font-weight: 600; padding: 10px 16px; border: 0; border-radius: 6px; background: var(--act); color: var(--act-ink); cursor: pointer; text-decoration: none; display: inline-block; }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 3px solid var(--later); outline-offset: 2px; }
+#status { min-height: 1.5em; margin: 14px 0; color: var(--soft); }
+#status.error { color: var(--now); font-weight: 600; }
+.summary { font-size: 1.25rem; margin: 24px 0 8px; }
+.note { border: 1px solid var(--later); border-radius: 6px; padding: 8px 12px; margin: 8px 0; }
+h2 { font-size: 1.1rem; margin: 32px 0 2px; }
+h2.fix-now { color: var(--now); } h2.schedule { color: var(--later); } h2.watch { color: var(--watch); }
+.hint { color: var(--soft); margin: 0 0 10px; }
+article { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; margin: 10px 0; }
+article h3 { margin: 0; font-size: 1.15rem; overflow-wrap: anywhere; }
+article ul { margin: 8px 0; padding-left: 20px; }
+code { font: .9em ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+details { margin: 8px 0; } summary { cursor: pointer; font-weight: 600; }
+a { color: inherit; }
+table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+th, td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.bad { color: var(--now); font-weight: 600; }
+.scroll { overflow-x: auto; }
+dialog { width: min(680px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: inherit; padding: 20px; }
+dialog h2 { margin-top: 0; }
+dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 45vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 12px; font-size: .85rem; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.plain { background: transparent; color: inherit; border: 1px solid var(--soft); }
+</style>
+</head>
+<body>
+<main>
+  <h1>PatchFirst</h1>
+  <p class="lead">Find out which vulnerable npm packages to fix first, and why.</p>
+  <label for="repo">Public GitHub repo</label>
+  <form id="form">
+    <input id="repo" placeholder="owner/name" autocomplete="off" spellcheck="false" required>
+    <button id="go">Scan repo</button>
+  </form>
+  <p id="status" role="status"></p>
+  <div id="result"></div>
+  <details id="calls" hidden>
+    <summary>Produck calls</summary>
+    <div class="scroll"><table>
+      <thead><tr><th>Tool</th><th>Route</th><th class="num">Calls</th><th>Outcome</th><th class="num">Try</th><th class="num">Time</th></tr></thead>
+      <tbody id="log"></tbody>
+    </table></div>
+  </details>
+</main>
+<dialog id="dialog" aria-labelledby="dialog-title">
+  <h2 id="dialog-title"></h2>
+  <p id="dialog-note"></p>
+  <pre id="dialog-body" tabindex="0"></pre>
+  <div class="row"><a id="dialog-open" class="button" target="_blank" rel="noopener noreferrer"></a><button id="dialog-close" class="plain" type="button">Close</button></div>
+</dialog>
+<script>
+const $ = (id) => document.getElementById(id);
+// Everything from the network goes in as text, never as HTML.
+const el = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter((c) => c != null));
+  return node;
+};
+const link = (href, text) => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const TIERS = {
+  'fix-now': ['Fix now', 'Your code uses these, the risk is serious, and a fix exists.'],
+  schedule: ['Schedule', 'Lower risk, no fix yet, or use could not be confirmed.'],
+  watch: ['Watch', 'Development only, or no import found.'],
+};
+
+function setStatus(text, isError = false) {
+  $('status').textContent = text;
+  $('status').className = isError ? 'error' : '';
+}
+
+function logCall(c) {
+  $('calls').hidden = false;
+  if (c.tool === 'wait') setStatus(c.message);
+  const ok = c.status === 200 && !c.failed;
+  const outcome = ok ? c.message ?? 'OK' : `${c.failed ? `${c.failed} failed` : 'Failed'}${c.status ? ` (${c.status})` : ''}${c.message ? `: ${c.message}` : ''}`;
+  $('log').append(el('tr', {},
+    el('td', {}, c.tool), el('td', {}, el('code', {}, c.route)), el('td', { className: 'num' }, String(c.calls ?? 1)),
+    el('td', { className: ok ? '' : 'bad' }, outcome), el('td', { className: 'num' }, String(c.attempt ?? 1)),
+    el('td', { className: 'num' }, `${(c.ms / 1000).toFixed(1)} s`)));
+}
+
+function card(repo, g) {
+  const top = g.findings[0];
+  const button = el('button', { type: 'button', onclick: () => draft(repo, g.title, button) }, 'Draft issue');
+  return el('article', {},
+    el('h3', {}, g.title),
+    el('ul', {}, ...top.reasons.map((r) => el('li', {}, r))),
+    g.evidence?.links.length ? el('p', {}, `Write-ups mentioning an exploit for ${g.evidence.cve}: `,
+      ...g.evidence.links.flatMap((l, i) => [i ? ', ' : '', link(l.url, new URL(l.url).host)])) : null,
+    el('details', {}, el('summary', {}, `${plural(g.findings.length, 'package')} to fix`),
+      el('ul', {}, ...g.findings.map((f) => el('li', {}, el('code', {}, `${f.name}@${f.version}`), ': ', el('code', {}, f.fix), ' ',
+        ...f.advisories.flatMap((a, i) => [i ? ', ' : '(', link(a.url, a.ids.find((id) => id.startsWith('CVE-')) ?? a.ids[0])]), ')')))),
+    button);
+}
+
+function show(r) {
+  const now = r.groups.filter((g) => g.tier === 'fix-now').length;
+  const clean = !r.vulnerable;
+  const summary = clean
+    ? (r.unchecked ? `No known vulnerabilities in the ${r.packages - r.unchecked} packages that could be checked.` : `No known vulnerabilities in ${plural(r.packages, 'package')}.`)
+    : `${plural(r.vulnerable, 'vulnerable package')}, ${plural(r.advisories, 'advisory').replace('advisorys', 'advisories')}. ${now ? `${plural(now, 'upgrade')} to make now.` : 'Nothing urgent.'}`;
+  $('result').replaceChildren(
+    el('p', { className: 'summary' }, summary),
+    ...r.notes.map((n) => el('p', { className: 'note' }, n)),
+    ...Object.entries(TIERS).flatMap(([tier, [name, hint]]) => {
+      const groups = r.groups.filter((g) => g.tier === tier);
+      return groups.length ? [el('h2', { className: tier }, `${name} (${groups.length})`), el('p', { className: 'hint' }, hint), ...groups.map((g) => card(r.repo, g))] : [];
+    }));
+}
+
+async function draft(repo, group, button) {
+  button.disabled = true;
+  button.textContent = 'Checking existing issues…';
+  try {
+    const response = await fetch(`/api/issue?${new URLSearchParams({ repo, group })}`);
+    const d = await response.json();
+    if (!response.ok) throw new Error(d.message);
+    d.calls.forEach(logCall);
+    $('dialog-title').textContent = d.title;
+    $('dialog-body').textContent = d.body;
+    $('dialog-note').textContent = d.existing ? 'This repo already has an open issue for this upgrade.'
+      : d.checked ? 'Nothing is posted until you submit it on GitHub.'
+      : 'Could not check for an existing issue. Look for one before you submit.';
+    $('dialog-open').href = d.existing ?? d.url;
+    $('dialog-open').textContent = d.existing ? 'Open existing issue' : 'Review on GitHub';
+    $('dialog').showModal();
+  } catch (error) {
+    setStatus(error.message, true);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Draft issue';
+  }
+}
+
+$('dialog-close').onclick = () => $('dialog').close();
+$('form').onsubmit = async (event) => {
+  event.preventDefault();
+  $('go').disabled = true;
+  $('result').replaceChildren();
+  $('log').replaceChildren();
+  $('calls').hidden = true;
+  setStatus('Starting scan');
+  try {
+    const response = await fetch(`/api/scan?${new URLSearchParams({ repo: $('repo').value })}`);
+    if (!response.ok) throw new Error((await response.json()).message);
+    let buffer = '';
+    let finished = false;
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      const events = buffer.split('\n\n');
+      buffer = events.pop();
+      for (const raw of events) {
+        const [, type, data] = /^event: (.*)\ndata: (.*)$/s.exec(raw);
+        const payload = JSON.parse(data);
+        if (type === 'progress') setStatus(payload.text);
+        if (type === 'call') logCall(payload);
+        if (type === 'result') { finished = true; setStatus(`Scanned ${payload.repo}`); show(payload); }
+        if (type === 'failed') throw new Error(payload.message);
+      }
+    }
+    if (!finished) throw new Error('The scan stopped early. Run it again');
+  } catch (error) {
+    setStatus(error instanceof TypeError ? 'PatchFirst is not running. Start it with npm start' : error.message, true);
+  } finally {
+    $('go').disabled = false;
+  }
+};
+</script>
+</body>
+</html>

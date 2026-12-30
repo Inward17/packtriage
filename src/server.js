@@ -1,0 +1,85 @@
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { draftIssue, findExisting, issueUrl } from './issue.js';
+import { connect, Router } from './produck.js';
+import { parseRepo } from './repo.js';
+import { CallError } from './retry.js';
+import { scan } from './scan.js';
+
+const PORT = Number(process.env.PORT) || 4310;
+const HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
+const page = await readFile(new URL('../public/index.html', import.meta.url));
+const simulateDown = process.env.PATCHFIRST_SIMULATE_DOWN?.split(',') ?? [];
+
+// Latest result per repo, so drafting an issue uses exactly what was shown.
+const results = new Map();
+let scanning = false;
+
+const json = (res, status, data) => {
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(data));
+};
+
+async function withRouter(log, fn) {
+  const tools = await connect();
+  try {
+    return await fn(new Router(tools, { log, simulateDown }));
+  } finally {
+    await tools.close().catch(() => {});
+  }
+}
+
+async function handleScan(url, res) {
+  const target = parseRepo(url.searchParams.get('repo') ?? '');
+  if (scanning) throw new CallError('A scan is already running. Wait for it to finish', { status: 409 });
+  scanning = true;
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
+  const send = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  try {
+    const result = await withRouter((entry) => send('call', entry), (router) =>
+      scan(target, { router, progress: (text) => send('progress', { text }) }));
+    results.set(result.repo, result);
+    send('result', result);
+  } catch (error) {
+    if (!(error instanceof CallError)) console.error(error);
+    send('failed', { message: error.message });
+  } finally {
+    scanning = false;
+    res.end();
+  }
+}
+
+async function handleIssue(url, res) {
+  const repo = url.searchParams.get('repo');
+  const group = results.get(repo)?.groups.find((g) => g.title === url.searchParams.get('group'));
+  if (!group) throw new CallError('Scan this repo again first', { status: 404 });
+  const calls = [];
+  const lookup = await withRouter((entry) => calls.push(entry), (router) => findExisting(repo, group, router));
+  const draft = draftIssue(group);
+  json(res, 200, { ...draft, ...lookup, url: issueUrl(repo, draft), calls });
+}
+
+createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, `http://localhost:${PORT}`);
+    // Other websites must not be able to spend the user's Produck credits.
+    const site = req.headers['sec-fetch-site'];
+    const foreign = !HOSTS.has(req.headers.host) || (url.pathname.startsWith('/api/') && site && site !== 'same-origin');
+    if (foreign) return json(res, 403, { message: 'Open PatchFirst from this computer' });
+    if (req.method !== 'GET') return json(res, 405, { message: 'Not allowed' });
+    if (url.pathname === '/') {
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+      });
+      return res.end(page);
+    }
+    if (url.pathname === '/api/scan') return await handleScan(url, res);
+    if (url.pathname === '/api/issue') return await handleIssue(url, res);
+    json(res, 404, { message: 'Not found' });
+  } catch (error) {
+    if (!(error instanceof CallError)) console.error(error);
+    if (!res.headersSent) json(res, error.status >= 400 ? error.status : 500, { message: error.message });
+    else res.end();
+  }
+}).listen(PORT, '127.0.0.1', () => console.log(`PatchFirst is running at http://localhost:${PORT}`));

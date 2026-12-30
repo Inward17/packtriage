@@ -51,11 +51,11 @@ export function rank({ dev, usage, advisories }) {
     reasons.push('Only used in development');
   } else if (usage === 'not-found') {
     tier = 'watch';
-    reasons.push('No import found in the source');
+    reasons.push('No import found in non-test code');
   } else if (usage === 'unknown') {
     reasons.push('Could not confirm whether the code imports it');
   } else {
-    reasons.push('Imported by the code that ships');
+    reasons.push('Your code imports it, or imports the package that pulls it in');
     if (serious.length && fixable) tier = 'fix-now';
   }
   reasons.push(advisories.some((a) => a.fixedIn) ? 'A fixed version is available' : 'No fixed version yet');

@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { parseLockfile } from '../src/lockfile.js';
 
 const lock = (packages) => JSON.stringify({ lockfileVersion: 3, packages });
-const find = (list, name, version) => list.find((p) => p.name === name && (!version || p.version === version));
+const find = (list, name, version) => {
+  const { requiredBy, direct, ...rest } = list.find((p) => p.name === name && (!version || p.version === version));
+  return rest;
+};
 
 test('traces transitive packages to direct dependencies, respecting nesting', () => {
   const list = parseLockfile(lock({
@@ -17,14 +20,25 @@ test('traces transitive packages to direct dependencies, respecting nesting', ()
   assert.deepEqual(find(list, 'q', '2.0.0'), { name: 'q', version: '2.0.0', dev: true, via: ['d'] });
 });
 
-test('same version at a dev and a runtime path counts as runtime', () => {
+test('records direct packages and the ranges their parents accept', () => {
+  const [a, q] = parseLockfile(lock({
+    '': { dependencies: { a: '1' } },
+    'node_modules/a': { version: '1.0.0', dependencies: { q: '^1.2.0' } },
+    'node_modules/q': { version: '1.2.0' },
+  }));
+  assert.equal(a.direct, true);
+  assert.equal(q.direct, false);
+  assert.deepEqual(q.requiredBy, [{ parent: 'a@1.0.0', range: '^1.2.0' }]);
+});
+
+test('same version at a dev and a runtime path counts as runtime, without the dev tool', () => {
   const list = parseLockfile(lock({
     '': { dependencies: { a: '1' }, devDependencies: { d: '1' } },
     'node_modules/a': { version: '1.0.0' },
     'node_modules/d': { version: '1.0.0', dev: true, dependencies: { a: '1' } },
     'node_modules/d/node_modules/a': { version: '1.0.0', dev: true },
   }));
-  assert.deepEqual(find(list, 'a'), { name: 'a', version: '1.0.0', dev: false, via: ['a', 'd'] });
+  assert.deepEqual(find(list, 'a'), { name: 'a', version: '1.0.0', dev: false, via: ['a'] });
 });
 
 test('handles cycles, scopes, aliases and workspaces', () => {

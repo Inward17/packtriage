@@ -17,7 +17,8 @@ function resolve(packages, from, dep) {
 
 /**
  * Parse a package-lock.json (v2 or v3) into installed packages.
- * `via` lists the direct dependencies that pull each package in.
+ * `via` lists the direct dependencies that pull each package in, and
+ * `requiredBy` the packages that depend on it, with the version range they accept.
  */
 export function parseLockfile(text) {
   let lock;
@@ -32,6 +33,9 @@ export function parseLockfile(text) {
   }
 
   const via = new Map();
+  const shippedVia = new Map();
+  const requiredBy = new Map();
+  const directPaths = new Set();
   const roots = Object.keys(packages).filter((p) => !p.includes(MARK));
   for (const root of roots) {
     const { dependencies, devDependencies, optionalDependencies } = packages[root];
@@ -39,16 +43,23 @@ export function parseLockfile(text) {
     for (const dep of direct) {
       const start = resolve(packages, root, dep);
       if (!start) continue;
+      directPaths.add(start);
+      const ships = Boolean(dependencies?.[dep] ?? optionalDependencies?.[dep]);
       const seen = new Set([start]);
       const queue = [start];
       while (queue.length) {
         const path = queue.pop();
         if (!via.has(path)) via.set(path, new Set());
         via.get(path).add(dep);
+        if (ships) shippedVia.set(path, (shippedVia.get(path) ?? new Set()).add(dep));
         const entry = packages[path];
         const next = { ...entry.dependencies, ...entry.optionalDependencies, ...entry.peerDependencies };
-        for (const child of Object.keys(next)) {
+        for (const [child, range] of Object.entries(next)) {
           const found = resolve(packages, path, child);
+          if (found) {
+            if (!requiredBy.has(found)) requiredBy.set(found, new Map());
+            requiredBy.get(found).set(`${entry.name ?? nameFromPath(path)}@${entry.version}`, range);
+          }
           if (found && !seen.has(found)) {
             seen.add(found);
             queue.push(found);
@@ -64,10 +75,18 @@ export function parseLockfile(text) {
     if (!path.includes(MARK) || entry.link || !entry.version) continue;
     const name = entry.name ?? nameFromPath(path);
     const key = `${name}@${entry.version}`;
-    const item = merged.get(key) ?? { name, version: entry.version, dev: true, via: new Set() };
+    const item = merged.get(key) ?? { name, version: entry.version, dev: true, direct: false, via: new Set(), shippedVia: new Set(), requiredBy: new Map() };
     item.dev &&= entry.dev === true;
+    item.direct ||= directPaths.has(path);
+    for (const [parent, range] of requiredBy.get(path) ?? []) item.requiredBy.set(parent, range);
     for (const dep of via.get(path) ?? []) item.via.add(dep);
+    for (const dep of shippedVia.get(path) ?? []) item.shippedVia.add(dep);
     merged.set(key, item);
   }
-  return [...merged.values()].map((p) => ({ ...p, via: [...p.via].sort() }));
+  return [...merged.values()].map(({ shippedVia: shipped, ...p }) => ({
+    ...p,
+    // A dev tool sharing a shipped package says nothing about how the app uses it.
+    via: [...(!p.dev && shipped.size ? shipped : p.via)].sort(),
+    requiredBy: [...p.requiredBy].map(([parent, range]) => ({ parent, range })),
+  }));
 }
