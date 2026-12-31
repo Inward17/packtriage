@@ -1,3 +1,4 @@
+import { usesText } from './breaking.js';
 import { bySeverity } from './rank.js';
 import { code, safe } from './issue.js';
 
@@ -27,6 +28,9 @@ function toMarkdown(r) {
       lines.push('', `### ${exact(g.title)} (${g.severity}${g.score === null ? '' : `, ${g.score} out of 100`})`, '',
         `${g.findings[0].reasons.map(safe).join('. ')}.`, '',
         '| Package | How to fix |', '| --- | --- |', ...g.findings.map((f) => `| ${exact(`${f.name}@${f.version}`)} | ${exact(f.fix)} |`), '',
+        ...g.findings.filter((f) => f.breaking).flatMap((f) => [
+          `**Will upgrading ${code(f.name)} break this code?** ${safe(f.breaking.summary)}.${f.breaking.source ? ` [Changelog](${f.breaking.source})` : ''}`, '',
+          ...(f.breaking.changes.length ? [...f.breaking.changes.map((c) => `- ${c.version}: ${safe(c.text)} Used here: ${exact(usesText(c))}`), ''] : [])]),
         '| Score | Threat | Package |', '| --- | --- | --- |',
         ...g.findings.flatMap((f) => f.advisories.map((a) => ({ ...a, on: `${f.name}@${f.version}` }))).sort(bySeverity)
           .map((a) => `| ${a.score ?? a.severity} | [${a.ids[0]}](${a.url}): ${safe(a.summary)} | ${exact(a.on)} |`));
@@ -44,8 +48,8 @@ const cell = (value) => {
 
 function toCsv(r) {
   const rows = r.groups.flatMap((g) => g.findings.flatMap((f) => f.advisories.map((a) => [
-    TIERS[g.tier], g.title, f.name, f.version, a.score, a.severity, a.ids.join(' '), a.summary, a.epss, a.fixedIn, f.fix, a.url])));
-  const head = ['Group', 'Upgrade', 'Package', 'Installed', 'Score', 'Severity', 'IDs', 'Threat', 'Exploit likelihood', 'Fixed in', 'How to fix', 'Link'];
+    TIERS[g.tier], g.title, f.name, f.version, a.score, a.severity, a.ids.join(' '), a.summary, a.epss, a.fixedIn, f.fix, f.breaking && [f.breaking.summary, ...f.breaking.changes.map((c) => `${c.version}: ${c.text} (${usesText(c)})`)].join('. '), a.url])));
+  const head = ['Group', 'Upgrade', 'Package', 'Installed', 'Score', 'Severity', 'IDs', 'Threat', 'Exploit likelihood', 'Fixed in', 'How to fix', 'Will it break', 'Link'];
   // The mark at the start makes Excel read the file as UTF-8.
   return `\uFEFF${[head, ...rows].map((row) => row.map(cell).join(',')).join('\r\n')}\r\n`;
 }

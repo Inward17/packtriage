@@ -213,6 +213,9 @@ const MODULES = {
   grpcio: 'grpc', 'websocket-client': 'websocket', pyopenssl: 'openssl', protobuf: 'google',
 };
 
+/** The name a package is imported by. */
+export const moduleOf = (name) => MODULES[name] ?? name.replace(/-/g, '_');
+
 /** An import name can differ from the package name, so a missing import is 'unknown', never 'not-found'. */
 export function findPythonUsage(names, sources) {
   const imported = new Set();
@@ -225,6 +228,6 @@ export function findPythonUsage(names, sources) {
     }
   }
   // zope.interface and ruamel.yaml are imported by their dotted name.
-  const used = (name) => imported.has(MODULES[name] ?? name.replace(/-/g, '_')) || (name.includes('-') && imported.has(name.replace(/-/g, '.')));
+  const used = (name) => imported.has(moduleOf(name)) || (name.includes('-') && imported.has(name.replace(/-/g, '.')));
   return new Map(names.map((name) => [name, used(name) ? 'imported' : 'unknown']));
 }

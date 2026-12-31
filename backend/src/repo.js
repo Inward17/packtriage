@@ -101,8 +101,8 @@ export async function loadRepo({ owner, repo }, retry, onSize = () => {}) {
     if (LOCKFILE.test(path)) TEST_FOLDER.test(path) || lockfiles.push({ path, text: file.text() });
     else if (/(?:^|\/)(?:package\.json|pyproject\.toml|Pipfile)$/.test(path)) manifests.push({ path, text: file.text() });
     else if (TEST.test(path)) continue;
-    else if (path.endsWith('.py')) python.push(file.text());
-    else if (SOURCE.test(path)) sources.push(file.text());
+    else if (path.endsWith('.py')) python.push({ path, text: file.text() });
+    else if (SOURCE.test(path)) sources.push({ path, text: file.text() });
   }
   if (!lockfiles.length) {
     throw new CallError(`No lockfile in this repo, so installed versions are unknown. Create one (for example with npm install or uv lock), commit it, and scan again. PackTriage reads ${FILES}`, { status: 422 });

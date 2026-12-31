@@ -11,6 +11,7 @@ const NEEDS = {
   vulnerabilities: { provider: 'osv', query: 'query vulnerabilities for a package version', method: 'POST', path: /\/query$/ },
   issues: { provider: 'github', query: 'list repository issues', method: 'GET', path: /\/repos\/\{owner\}\/\{repo\}\/issues$/ },
   tavily: { provider: 'tavily', query: 'web search', method: 'POST', path: /^\/search$/ },
+  reader: { provider: 'firecrawl', query: 'scrape', method: 'POST', path: /^\/scrape$/, timeoutMs: 20_000 },
   exa: { provider: 'exa', query: 'web search', method: 'POST', path: /^\/search$/ },
 };
 
@@ -130,7 +131,7 @@ export class Router {
   async callMany(need, calls, project) {
     if (!calls.length) return [];
     const route = (await this.routes())[need];
-    const { provider } = NEEDS[need];
+    const { provider, timeoutMs = CALL_TIMEOUT_MS } = NEEDS[need];
     if (!route) return calls.map(() => ({ ok: false, status: 404, message: `Produck has no usable ${provider} route` }));
 
     const results = new Array(calls.length);
@@ -156,7 +157,7 @@ export class Router {
                 // One stuck call would hold up the whole batch, so give up on it early and retry.
                 const r = await Promise.race([
                   produck.call({ route_id: ${JSON.stringify(route)}, ...args }),
-                  new Promise((_, reject) => setTimeout(() => reject(new Error('no answer within ${CALL_TIMEOUT_MS / 1000} s')), ${CALL_TIMEOUT_MS}).unref?.()),
+                  new Promise((_, reject) => setTimeout(() => reject(new Error('no answer within ${timeoutMs / 1000} s')), ${timeoutMs}).unref?.()),
                 ]);
                 if (r.status >= 200 && r.status < 300) return { status: r.status, data: project(r.body) };
                 const text = JSON.stringify(r.body ?? r);

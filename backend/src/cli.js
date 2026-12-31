@@ -1,4 +1,5 @@
 import { parseArgs } from 'node:util';
+import { usesText } from './breaking.js';
 import { commandsFor, EXPORTS } from './export.js';
 import { connect, Router } from './produck.js';
 import { parseRepo } from './repo.js';
@@ -22,7 +23,12 @@ function print(result) {
     if (groups.length) console.log(`\n${name} (${groups.length})`);
     for (const g of groups) {
       console.log(`  ${g.title}  (${g.severity}${g.score === null ? '' : `, ${g.score}/100`})`);
-      for (const f of g.findings) console.log(`      ${f.name}@${f.version}: ${f.fix}`);
+      for (const f of g.findings) {
+        console.log(`      ${f.name}@${f.version}: ${f.fix}`);
+        if (!f.breaking) continue;
+        console.log(`        Will it break? ${f.breaking.summary}${f.breaking.source ? `: ${f.breaking.source}` : ''}`);
+        for (const c of f.breaking.changes) console.log(`          ${c.version}: ${c.text}\n            ${usesText(c)}`);
+      }
       for (const l of g.evidence?.links ?? []) console.log(`      possible exploit write-up, not checked (${g.evidence.cve}): ${l.url}`);
     }
   }

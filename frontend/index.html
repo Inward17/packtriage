@@ -139,6 +139,12 @@ td b { font-variant-numeric: tabular-nums; }
 .run { margin-top: 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px 24px; }
 .run h2 { font-size: 1.25rem; }
 .run .commands { margin-top: 12px; }
+.breaks { font-size: .9375rem; max-width: 75ch; }
+.breaks h4 { font-size: 1rem; margin: 0; }
+.breaks p { margin-block: 4px 0; }
+.breaks ul { padding-left: 20px; margin-top: 4px; }
+.breaks li + li { margin-top: 8px; }
+.breaks li { overflow-wrap: anywhere; }
 .links { font-size: .9375rem; }
 .links ul { padding-left: 20px; margin-top: 4px; }
 summary { cursor: pointer; font-size: .9375rem; padding-block: 4px; width: fit-content; border-radius: 4px; }
@@ -254,7 +260,7 @@ const TIERS = {
   watch: ['Watch', 'Development only, or no import found.'],
 };
 $('tiers').append(...Object.entries(TIERS).flatMap(([tier, [name, hint]]) => [el('dt', {}, el('i', { className: tier }), name), el('dd', {}, hint)]));
-const PROVIDERS = { produck: 'Route search', osv: 'OSV', tavily: 'Tavily', exa: 'Exa', github: 'GitHub' };
+const PROVIDERS = { produck: 'Route search', osv: 'OSV', tavily: 'Tavily', exa: 'Exa', firecrawl: 'Firecrawl', github: 'GitHub' };
 
 let cells = [];
 let calls = 0;
@@ -383,6 +389,29 @@ function agentBlock(r) {
     commandBlock([{ command: `/fix-vulnerabilities ${r.repo}` }], 'Copy the Claude Code command'));
 }
 
+// Places look like "src/index.js:15".
+function placeLink(repo, place) {
+  const at = place.lastIndexOf(':');
+  return link(`https://github.com/${repo}/blob/HEAD/${place.slice(0, at).split('/').map(encodeURIComponent).join('/')}#L${place.slice(at + 1)}`, place);
+}
+
+function breaks(repo, g, searching) {
+  const checked = g.findings.filter((f) => f.breaking);
+  if (!checked.length) {
+    const due = searching && g.tier !== 'watch' && g.findings.some((f) => f.direct && f.fix.includes('breaking release'));
+    return due ? el('p', { className: 'why' }, 'Checking what this upgrade could break…') : null;
+  }
+  return el('div', { className: 'breaks' }, ...checked.flatMap(({ name, breaking: b }) => [
+    el('h4', {}, checked.length > 1 ? `Will upgrading ${name} break your code?` : 'Will it break your code?'),
+    el('p', {}, `${b.summary}. `, b.source ? link(b.source, 'Read the changelog') : null),
+    b.changes.length ? el('ul', {}, ...b.changes.map((c) => el('li', {}, `${c.text} (${c.version})`,
+      el('p', { className: 'why' }, 'You use ', ...c.uses.flatMap((u, i) => [i ? '; ' : null, el('code', {}, u.name), ' in ',
+        ...u.places.flatMap((place, k) => [k ? ', ' : null, placeLink(repo, place)]), u.more ? ` and ${u.more} more` : null]))))) : null,
+    b.others.length ? el('details', { className: `others-${name}` }, el('summary', {}, b.found - b.changes.length > b.others.length ? `First ${b.others.length} of ${b.found - b.changes.length} other changes` : plural(b.others.length, 'other change')),
+      el('ul', {}, ...b.others.map((c) => el('li', {}, `${c.text} (${c.version})`)))) : null,
+  ]));
+}
+
 function writeUps(g, searching) {
   if (g.evidence?.links.length) {
     return el('div', { className: 'links' }, el('p', { className: 'why' }, `Possible exploit write-ups for ${g.evidence.cve}, found by web search and not checked:`),
@@ -416,6 +445,7 @@ function upgrade(repo, g, searching, open) {
     failed,
     el('p', { className: 'problem' }, link(worst.url, worst.summary || cve(worst)), `. ${worst.meaning ?? ''}`),
     fixBlock(g),
+    breaks(repo, g, searching),
     writeUps(g, searching),
     el('details', { className: 'threats', open: open.has(`${g.id} threats`) }, el('summary', {}, threats.length > 1 ? `All ${threats.length} threats, worst first` : '1 threat'),
       el('div', { className: 'scroll' }, el('table', {},

@@ -1,3 +1,4 @@
+import { addBreaking } from './breaking.js';
 import { bandOf, explain, scoreOf } from './explain.js';
 import { MANAGERS } from './managers.js';
 import { findPythonUsage, pypiName } from './python.js';
@@ -158,13 +159,19 @@ async function chooseReleases(rows, notes, retry) {
     if (releases[ecosystem].size < names.size) notes.push('Release dates are missing for some packages, so check how new those versions are before you upgrade');
   }
   return rows.map(({ p, advisories }) => {
-    const { compare } = VERSIONS[p.ecosystem];
+    const { compare, line, valid, stable: isStable } = VERSIONS[p.ecosystem];
     const history = releases[p.ecosystem].get(p.name) ?? [];
     const pick = (version) => pickRelease(VERSIONS[p.ecosystem], history, version);
     const stable = advisories.map((a) => (isTest(p, a.fixedIn) ? { ...a, fixedIn: pick(a.fixedIn)?.version ?? null, testFix: a.fixedIn } : a));
     const last = (list) => list.filter(Boolean).sort(compare).at(-1) ?? null;
     const target = last(stable.map((a) => a.fixedIn));
-    return { p, advisories: stable, target, testFix: last(stable.map((a) => a.testFix)), release: target && named(p) ? pick(target) : null };
+    const release = target && named(p) ? pick(target) : null;
+    if (release) {
+      // The first release of every line the upgrade enters: that is where breaking changes are.
+      const passed = history.map((r) => r.version).filter((v) => valid(v) && isStable(v) && line(v) !== line(p.version) && compare(v, p.version) > 0 && compare(v, release.version) <= 0);
+      release.lines = passed.sort(compare).filter((v, i, all) => !i || line(v) !== line(all[i - 1]));
+    }
+    return { p, advisories: stable, target, testFix: last(stable.map((a) => a.testFix)), release };
   });
 }
 
@@ -275,7 +282,7 @@ export async function scan(target, { router, progress = () => {}, retry } = {}) 
   if (failed) notes.push(epss.size ? 'Exploit likelihood is missing for some vulnerabilities, so those are ranked by severity and usage only' : 'Exploit likelihood is unavailable, so ranking uses severity and usage only');
 
   const direct = (ecosystem) => [...new Set(packages.filter((p) => p.ecosystem === ecosystem).flatMap((p) => p.via))];
-  const usage = { npm: findUsage(direct('npm'), sources, manifests), PyPI: findPythonUsage(direct('PyPI'), python) };
+  const usage = { npm: findUsage(direct('npm'), sources.map((s) => s.text), manifests), PyPI: findPythonUsage(direct('PyPI'), python.map((s) => s.text)) };
   const rows = [...found].map(([p, vulns]) => ({ p, advisories: mergeAdvisories(vulns.map((v) => {
       const ids = [v.id, ...v.aliases];
       const score = scoreOf(v.vectors);
@@ -299,8 +306,11 @@ export async function scan(target, { router, progress = () => {}, retry } = {}) 
     packages: packages.length, unchecked: unchecked.length, skipped, vulnerable: findings.length,
     advisories: findings.reduce((n, f) => n + f.advisories.length, 0), groups, notes,
   };
-  // The ranking is final here. Write-ups only add links, so do not make people wait for them.
-  progress('Searching for public exploit write-ups', { result });
-  await addEvidence(router, groups, notes);
+  // The ranking is final here, so do not make people wait for the rest.
+  progress('Checking what the upgrades could break, and searching for exploit write-ups', { result });
+  await Promise.all([
+    addBreaking(router, groups.flatMap((g) => g.findings), { versionsOf: (ecosystem) => VERSIONS[ecosystem], code: sources, python, retry }),
+    addEvidence(router, groups, notes),
+  ]);
   return result;
 }

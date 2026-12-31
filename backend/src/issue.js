@@ -1,3 +1,4 @@
+import { usesText } from './breaking.js';
 import { bySeverity } from './rank.js';
 import { request } from './repo.js';
 
@@ -20,6 +21,7 @@ function writeIssue(group, limit) {
   const count = group.findings.length;
   const advisories = group.findings.flatMap((f) => f.advisories).sort(bySeverity);
   const [worst] = advisories;
+  const changes = group.findings.flatMap((f) => f.breaking?.changes ?? []).slice(0, limit);
   const lines = [
     `Upgrading ${code(group.title)} deals with ${count} vulnerable package${count > 1 ? 's' : ''}.`,
     '', '**The main problem**', '', `${safe(worst.summary)}.${worst.meaning ? ` ${worst.meaning}` : ''}`,
@@ -27,6 +29,7 @@ function writeIssue(group, limit) {
     '', '**What to do**', '',
     ...group.findings.slice(0, limit).map((f) => `- ${code(`${f.name}@${f.version}`)}: ${code(f.fix)}`),
     ...(count > limit ? [`- and ${count - limit} more. Scan the repo with PackTriage to see them all`] : []),
+    ...(changes.length ? ['', '**Check this code when you upgrade**', '', ...changes.map((c) => `- ${code(usesText(c))}: ${safe(c.text)} (changed in ${c.version})`)] : []),
     '', '**Worst advisories**', '',
     ...advisories.slice(0, Math.min(8, limit))
       .map((a) => `- [${a.ids[0]}](${a.url}) (${a.severity}${a.score == null ? '' : `, ${a.score} out of 100`}): ${safe(a.summary)}`),
