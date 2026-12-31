@@ -117,7 +117,7 @@ async function loadEpss(cves, retry) {
   const scores = new Map();
   const groups = await Promise.allSettled(chunk(cves, 80).map(async (group) => {
     const { data } = await withRetry(async () =>
-      (await request(`https://api.first.org/data/v1/epss?cve=${group.join(',')}`)).json(), retry);
+      (await request(`https://api.first.org/data/v1/epss?cve=${group.join(',')}`, retry)).json(), retry);
     for (const row of data) scores.set(row.cve, Number(row.percentile));
   }));
   return { scores, failed: groups.some((g) => g.status === 'rejected') };
@@ -132,8 +132,8 @@ export function fixStep({ name, version, direct, dev, via = [], target, testFix,
   if (direct) {
     const warnings = [
       versions.breaking(version, release?.version ?? target) && 'breaking release: read its changelog first',
-      release?.fresh && `released ${ago(release.days)}, so check for reported problems first`,
-      release?.skipped && `skips ${release.skipped.version}, released ${ago(release.skipped.days)}`,
+      release?.fresh && (release.days === null ? 'release date unknown, so check how new it is first' : `released ${ago(release.days)}, so check for reported problems first`),
+      release?.skipped && `skips ${release.skipped.version}, ${release.skipped.days === null ? 'release date unknown' : `released ${ago(release.skipped.days)}`}`,
     ].filter(Boolean);
     return `${install(name, spec, dev, group)}${warnings.length ? `  (${warnings.join('; ')})` : ''}`;
   }
@@ -247,7 +247,8 @@ function readPackages(locks, notes) {
       skipped++;
       continue;
     }
-    const { unpinned = [], classic } = list;
+    const { unpinned = [], classic, note } = list;
+    if (note) notes.push(`${lock.path}: ${note}`);
     if (unpinned.length) {
       skipped += unpinned.length;
       gaps.push(...unpinned.map((name) => `${ecosystem}:${name}`));
@@ -261,8 +262,9 @@ function readPackages(locks, notes) {
   return { packages: packages.sort((a, b) => a.dev - b.dev), skipped, gaps };
 }
 
-/** `target` is { owner, repo } with an optional `ref` (a branch) or `folder` (a local copy). `quick` skips everything that only adds detail. */
-export async function scan(target, { router, progress = () => {}, retry, quick = false } = {}) {
+/** `target` is { owner, repo } with an optional `ref` (a branch) or `folder` (a local copy). `quick` skips everything that only adds detail. Aborting `signal` stops the downloads. */
+export async function scan(target, { router, progress = () => {}, retry: options, quick = false, signal } = {}) {
+  const retry = { ...options, signal };
   const notes = [];
   const place = target.folder ?? `${target.owner}/${target.repo}${target.ref ? ` (${target.ref})` : ''}`;
   progress(`${target.folder ? 'Reading' : 'Downloading'} ${place}`);

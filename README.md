@@ -93,7 +93,7 @@ Inside each group, the most severe comes first. The score out of 100 is the offi
 The safest stable version, not the newest one:
 
 - **Nearest fixed release line:** `express@4.22.3`, not Express 5. Python upgrades get an upper limit too, such as `"docutils>=0.23.2,<0.24"`.
-- **Out for at least 7 days:** hacked releases are usually caught within days. If a newer one is skipped, or the only fix is newer than that, the note beside the command says so.
+- **Out for at least 7 days:** hacked releases are usually caught within days. If a newer one is skipped, or the only fix is newer than that, the note beside the command says so. A release with no known date counts as too new. When a newer Python release is skipped, the command pins the exact version (`==`), because a range would install the skipped one.
 - **Stable only:** alpha, beta and release candidate versions are never suggested. If only a test release has the fix, the package goes to Schedule.
 
 Within that line it takes the newest version that passes, because the first fixed one can still pull in vulnerable packages. If deps.dev does not answer, npm, pnpm and Yarn commands name the line only (`express@4`) and the page says that release dates are missing.
@@ -119,7 +119,7 @@ node backend/src/cli.js owner/name --fixed my-branch
 node backend/src/cli.js owner/name --fixed ../my-copy
 ```
 
-A package counts as fixed only if the second scan really checked it. If the lookup failed, the lockfile is gone or the exact version is no longer recorded, it is listed as "could not confirm". GitHub scans show the commit they read. The result can be copied into a pull request.
+A package counts as fixed only if the second scan really checked it. If the lookup failed, the lockfile is gone or the exact version is no longer recorded, it is listed as "could not confirm". If the second scan finds new threats, the title says so instead of "Fix confirmed". GitHub scans show the commit they read. The result can be copied into a pull request.
 
 This proves the known vulnerabilities are gone, not that the app still works. Run your tests for that.
 

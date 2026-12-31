@@ -44,7 +44,9 @@ export async function connect({ apiKey = process.env.PRODUCK_API_KEY, timeoutMs 
       const status = error.code >= 400 && error.code < 600 ? error.code : null;
       const message = status === 401 || status === 403
         ? 'Produck refused the request: the API key is wrong, or a route needs a connected account'
-        : status === 429 ? 'Produck rate limit reached' : `Produck request failed: ${error.message}`;
+        : status === 429 ? 'Produck rate limit reached'
+          // The reply is a web page from Produck's host, which tells a person nothing.
+          : status >= 500 ? `Produck is not available right now (error ${status}). Try again in a few minutes` : `Produck request failed: ${error.message}`;
       throw new CallError(message, { status, retryAfter: waitFrom(error.message), cause: error });
     }
   };

@@ -143,6 +143,32 @@ test('requirements files: only exact pins are versions, the rest are reported', 
     ['flask@2.0.0 direct via flask', 'pytest@7.0.0 dev direct via pytest']);
 });
 
+test('requirements: only whole words mark a development file, and notes are not parents', () => {
+  const dev = (path) => parseRequirements({ files: [{ path, text: 'flask==2.0.0\n' }] })[0].dev;
+  assert.deepEqual(['requirements-latest.txt', 'requirements/devices.txt', 'requirements.txt'].map(dev), [false, false, false]);
+  assert.deepEqual(['requirements-dev.txt', 'requirements/tests.txt', 'requirements_lint.txt', 'requirements.docs.txt'].map(dev), [true, true, true, true]);
+  const text = `requests==2.0.0
+    # via -r requirements.in
+urllib3==1.26.5
+    # pinned because of CVE-2021-33503
+    # via
+    #   requests
+    # keep below 2
+idna==2.0
+    # via requests[socks]
+`;
+  assert.deepEqual(brief(parseRequirements({ files: [{ path: 'requirements.txt', text }] })), ['idna@2.0 via requests', 'requests@2.0.0 direct via requests', 'urllib3@1.26.5 via requests']);
+});
+
+test('a broken Pipfile or pyproject.toml does not stop its lockfile from being read', () => {
+  const pipenv = parsePipfile({ text: '{"default":{"flask":{"version":"==2.0.0"}}}', manifests: [{ path: 'Pipfile', text: '[packages' }] });
+  const poetry = parsePoetry({ text: '[[package]]\nname = "flask"\nversion = "2.0.0"\n', manifests: [{ path: 'pyproject.toml', text: '[tool' }] });
+  for (const list of [pipenv, poetry]) {
+    assert.deepEqual(brief(list), ['flask@2.0.0 direct via flask']);
+    assert.match(list.note, /not valid TOML/);
+  }
+});
+
 test('compiled requirements: "# via" comments give the graph', () => {
   const main = `anyio==4.0.0 \\
     --hash=sha256:abc

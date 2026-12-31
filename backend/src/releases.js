@@ -14,7 +14,7 @@ export async function loadReleases(ecosystem, names, retry) {
     for (let name = queue.shift(); name; name = queue.shift()) {
       try {
         const url = `https://api.deps.dev/v3/systems/${ecosystem.toLowerCase()}/packages/${encodeURIComponent(name)}`;
-        const { versions = [] } = await withRetry(async () => (await request(url)).json(), retry);
+        const { versions = [] } = await withRetry(async () => (await request(url, retry)).json(), retry);
         found.set(name, versions.map((v) => ({ version: v.versionKey.version, at: Date.parse(v.publishedAt) || null, deprecated: Boolean(v.isDeprecated) })));
       } catch {
         // The caller falls back to the release line and says that dates are missing.
@@ -26,7 +26,7 @@ export async function loadReleases(ecosystem, names, retry) {
 
 /**
  * The safest stable release that is at least `target`: the newest one in the nearest release line that has been out for a week.
- * `fresh` means every fix is newer than that. `skipped` is a newer release left out for being too new. Null if none is known.
+ * `fresh` means no fix is known to be that old, and `days` is null when deps.dev has no date. `skipped` is a newer release left out for being too new. Null if none is known.
  */
 export function pickRelease(versions, releases, target, now = Date.now()) {
   const fixed = releases.filter((r) => versions.valid(r.version) && versions.stable(r.version) && versions.compare(r.version, target) >= 0);
@@ -36,7 +36,7 @@ export function pickRelease(versions, releases, target, now = Date.now()) {
   if (!usable.length) return null;
   const line = usable.filter((r) => versions.line(r.version) === versions.line(usable[0].version));
   const newest = line.at(-1);
-  const settled = line.filter((r) => r.days === null || r.days >= WAIT_DAYS).at(-1);
+  const settled = line.filter((r) => r.days !== null && r.days >= WAIT_DAYS).at(-1);
   if (!settled) return { ...line[0], fresh: true, newest: line.length === 1, skipped: null };
   return { ...settled, fresh: false, newest: settled === newest, skipped: settled === newest ? null : newest };
 }

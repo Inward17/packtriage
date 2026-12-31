@@ -2,6 +2,7 @@
  * Walk a dependency graph from the project's own dependencies.
  * `nodes` maps an ID to { name, version, dev? }, `next(id)` lists [childId, acceptedRange],
  * and `roots` lists { label, id, ships } for each direct dependency.
+ * `own: false` marks one that only an example or test app asks for, which is not the project's own.
  * `via` names the direct dependencies that pull a package in, and `requiredBy` its parents.
  */
 export function trace({ nodes, roots, next }) {
@@ -10,9 +11,9 @@ export function trace({ nodes, roots, next }) {
   const requiredBy = new Map();
   const add = (map, key, value) => map.set(key, (map.get(key) ?? new Set()).add(value));
   const direct = new Set();
-  for (const { label, id: start, ships } of roots) {
+  for (const { label, id: start, ships, own = true } of roots) {
     if (!nodes.has(start)) continue;
-    direct.add(start);
+    if (own) direct.add(start);
     const seen = new Set([start]);
     const queue = [start];
     while (queue.length) {

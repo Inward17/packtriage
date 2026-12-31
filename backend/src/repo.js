@@ -35,11 +35,12 @@ export function parseRepo(input) {
 }
 
 /** Fetch with the app's error type, so withRetry knows what is worth retrying. */
-export async function request(url, options = {}) {
+export async function request(url, { method, signal, timeoutMs = 60_000 } = {}) {
   let response;
   try {
-    response = await fetch(url, { signal: AbortSignal.timeout(60_000), headers: { 'User-Agent': 'packtriage' }, ...options });
+    response = await fetch(url, { method, headers: { 'User-Agent': 'packtriage' }, signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])]) });
   } catch (error) {
+    signal?.throwIfAborted();
     throw new CallError(`Could not reach ${new URL(url).host}`, { cause: error });
   }
   if (!response.ok) {
@@ -92,9 +93,9 @@ async function* download({ owner, repo, ref }, retry, onSize) {
   const archive = await withRetry(async () => {
     let response;
     try {
-      response = await request(`https://codeload.github.com/${owner}/${repo}/tar.gz/${ref ? ref.split('/').map(encodeURIComponent).join('/') : 'HEAD'}`);
+      response = await request(`https://codeload.github.com/${owner}/${repo}/tar.gz/${ref ? ref.split('/').map(encodeURIComponent).join('/') : 'HEAD'}`, retry);
     } catch (error) {
-      if (error.status === 404 && ref) throw new CallError(`${owner}/${repo} has no public branch called ${ref}`, { status: 404 });
+      if (error.status === 404 && ref) throw new CallError(`${owner}/${repo} has no public branch called ${ref}${ref.includes('/') ? '. Links to a folder do not work, so link to the repo or a branch' : ''}`, { status: 404 });
       if (error.status === 404) throw new CallError(`${owner}/${repo} was not found, or it is private. PackTriage reads public repos only`, { status: 404 });
       throw error;
     }
@@ -139,7 +140,7 @@ export async function loadRepo(target, retry, onSize = () => {}) {
     const { path } = file;
     if (SKIP.test(path)) continue;
     if (LOCKFILE.test(path)) TEST_FOLDER.test(path) || lockfiles.push({ path, text: file.text() });
-    else if (/(?:^|\/)(?:package\.json|pyproject\.toml|Pipfile)$/.test(path)) manifests.push({ path, text: file.text() });
+    else if (/(?:^|\/)(?:package\.json|pyproject\.toml|Pipfile)$/.test(path)) manifests.push({ path, text: file.text(), example: TEST_FOLDER.test(path) });
     else if (TEST.test(path)) continue;
     else if (path.endsWith('.py')) python.push({ path, text: file.text() });
     else if (SOURCE.test(path)) sources.push({ path, text: file.text() });
@@ -147,8 +148,12 @@ export async function loadRepo(target, retry, onSize = () => {}) {
   if (!lockfiles.length) {
     throw new CallError(`No lockfile in this repo, so installed versions are unknown. Create one (for example with npm install or uv lock), commit it, and scan again. PackTriage reads ${FILES}`, { status: 422 });
   }
-  return { commit, ...chooseLocks(lockfiles, manifests), sources, python, manifests: manifests.filter((m) => m.path.endsWith('.json') && !TEST_FOLDER.test(m.path)).map((m) => m.text) };
+  return { commit, ...chooseLocks(lockfiles, manifests), sources, python, manifests: manifests.filter((m) => m.path.endsWith('.json') && !m.example).map((m) => m.text) };
 }
+
+// Fields that list packages or describe the project. Everything else can name a tool: scripts, babel, jest, lint-staged.
+const NOT_CONFIG = new Set(['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies', 'name', 'engines', 'version', 'description', 'keywords',
+  'author', 'contributors', 'maintainers', 'license', 'repository', 'homepage', 'bugs', 'funding', 'files', 'main', 'module', 'types', 'typings', 'exports', 'workspaces']);
 
 const packageOf = (specifier) => specifier.split('/').slice(0, specifier.startsWith('@') ? 2 : 1).join('/');
 
@@ -165,8 +170,7 @@ export function findUsage(names, sources, manifests) {
   }
   const scripts = manifests.map((text) => {
     try {
-      const { dependencies, devDependencies, peerDependencies, optionalDependencies, name, engines, ...rest } = JSON.parse(text);
-      return JSON.stringify(rest);
+      return JSON.stringify(Object.entries(JSON.parse(text)).filter(([key]) => !NOT_CONFIG.has(key)));
     } catch {
       return text;
     }

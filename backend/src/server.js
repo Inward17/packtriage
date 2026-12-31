@@ -49,7 +49,7 @@ async function handleScan(url, res) {
   const send = (event, data) => signal.aborted || res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   try {
     const result = await Promise.race([aborted, withRouter((entry) => send('call', entry), (router) =>
-      scan(target, { router, progress: (text, extra) => send('progress', { text, ...extra }) }), { signal, aborted })]);
+      scan(target, { router, signal, progress: (text, extra) => send('progress', { text, ...extra }) }), { signal, aborted })]);
     send('result', result);
   } catch (error) {
     if (!(error instanceof CallError) && !signal.aborted) console.error(error);

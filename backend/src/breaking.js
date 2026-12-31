@@ -6,6 +6,7 @@ const LIMIT = 6;
 const MAX_SHOWN = 5;
 const MAX_TEXT = 400_000;
 const CACHE_MS = 60 * 60 * 1000;
+const CACHE_MAX = 50;
 const pages = new Map();
 const FILES = ['CHANGELOG.md', 'CHANGES.md', 'HISTORY.md', 'History.md', 'changelog.md', 'CHANGELOG.rst', 'CHANGES.rst', 'HISTORY.rst', 'docs/changelog.md', 'docs/changelog.rst', 'docs/CHANGELOG.md'];
 
@@ -81,9 +82,9 @@ export function breakingItems(lines, patch = false) {
   return items;
 }
 
-const MULTILINE_IMPORT = /^[ \t]*from[^\n]+import[ \t]*\([^)]*\)|^[ \t]*import\b[^;'"`(){]*\{[^}]*\}\s*from\b|^[ \t]*(?:const|let|var)\s*\{[^}]*\}\s*=\s*(?=(?:await\s+)?(?:require|import)\b)/gm;
+// Every repeat here is bounded or stops at the next bracket, so a malformed file cannot make a search crawl.
+const MULTILINE_IMPORT = /^[ \t]*from[^\n]+import[ \t]*\([^)]{0,5000}\)|^[ \t]*import\b[^;'"`(){]{0,200}\{[^{}]*\}\s*from\b|^[ \t]*(?:const|let|var)\s*\{[^{}]*\}\s*=\s*(?=(?:await\s+)?(?:require|import)\b)/gm;
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const word = (name) => `(?<![\\w$.])${escape(name)}(?![\\w$])`;
 
 /** Local names for a package in one file: { local, exported }, where `exported` is null for the whole module. */
 function bindings(text, name, ecosystem) {
@@ -96,16 +97,16 @@ function bindings(text, name, ecosystem) {
   };
   if (ecosystem === 'PyPI') {
     const module = escape(moduleOf(name));
-    for (const [, list] of text.matchAll(new RegExp(`^[ \\t]*from[ \\t]+${module}(?:\\.[\\w.]+)?[ \\t]+import[ \\t]+(\\([^)]*\\)|[^\\n]+)`, 'gim'))) add(list.replace(/[()]/g, ''), /\s+as\s+/);
+    for (const [, list] of text.matchAll(new RegExp(`^[ \\t]*from[ \\t]+${module}(?:\\.[\\w.]+)?[ \\t]+import[ \\t]+(\\([^)]{0,5000}\\)|[^\\n]+)`, 'gim'))) add(list.replace(/[()]/g, ''), /\s+as\s+/);
     for (const [, path, local] of text.matchAll(new RegExp(`^[ \\t]*import[ \\t]+(${module}(?:\\.[\\w.]+)?)(?:[ \\t]+as[ \\t]+(\\w+))?`, 'gim'))) found.push({ local: local ?? path, exported: null });
     return found;
   }
   const from = `['"\`]${escape(name)}(?:/[^'"\`]*)?['"\`]`;
-  for (const [, whole, list] of text.matchAll(new RegExp(`(?:const|let|var)\\s+(?:([\\w$]+)|\\{([^}]*)\\})\\s*=\\s*(?:await\\s+)?(?:require|import)\\s*\\(\\s*${from}\\s*\\)`, 'g'))) {
+  for (const [, whole, list] of text.matchAll(new RegExp(`(?:const|let|var)\\s+(?:([\\w$]+)|\\{([^{}]*)\\})\\s*=\\s*(?:await\\s+)?(?:require|import)\\s*\\(\\s*${from}\\s*\\)`, 'g'))) {
     if (whole) found.push({ local: whole, exported: null });
     else add(list, /\s*:\s*/);
   }
-  for (const [, whole, space, list] of text.matchAll(new RegExp(`import\\s+(?:type\\s+)?(?:([\\w$]+)\\s*,?\\s*)?(?:\\*\\s+as\\s+([\\w$]+)|\\{([^}]*)\\})?\\s*from\\s*${from}`, 'g'))) {
+  for (const [, whole, space, list] of text.matchAll(new RegExp(`import\\s+(?:type\\s+)?(?:([\\w$]+)\\s*,?\\s*)?(?:\\*\\s+as\\s+([\\w$]+)|\\{([^{}]*)\\})?\\s*from\\s*${from}`, 'g'))) {
     for (const local of [whole, space]) if (local) found.push({ local, exported: null });
     if (list) add(list, /\s+as\s+/);
   }
@@ -113,31 +114,45 @@ function bindings(text, name, ecosystem) {
   return found;
 }
 
+// Members that build something which still belongs to the package: express.Router(), axios.create(), requests.Session().
+const BUILDS = /^(?:[A-Z]|create|(?:connect|session|client)$)/;
+const MAX_NAMES = 50;
+
 /** Functions of a package that the code calls or reads, as a Map from name to "file:line" places. */
 export function findCalls(name, files, ecosystem = 'npm') {
   const calls = new Map();
   const needle = (ecosystem === 'PyPI' ? moduleOf(name) : name).toLowerCase();
   for (const { path, text } of files) {
     if (!text.toLowerCase().includes(needle)) continue;
-    const bound = bindings(text, name, ecosystem);
-    if (!bound.length) continue;
-    // One step further: in "const app = express()", app belongs to the package too.
-    for (const { local } of [...bound]) {
-      for (const [, made] of text.matchAll(new RegExp(`(?:^|[;{\\s])(?:const\\s+|let\\s+|var\\s+)?([\\w$]+)\\s*=\\s*(?:await\\s+)?(?:new\\s+)?${escape(local)}(?:\\.[\\w$]+)?\\(`, 'gm'))) {
-        if (!bound.some((b) => b.local === made)) bound.push({ local: made, exported: null, made: true });
-      }
+    // Long runs of blanks are slow to search and never matter for finding names.
+    const compact = text.replace(/\s{20,}/g, (run) => (run.includes('\n') ? '\n' : ' '));
+    const names = new Map();
+    const bind = ({ local, exported, made }) => {
+      if (!names.has(local) && names.size < MAX_NAMES) names.set(local, { exported, made });
+    };
+    bindings(compact, name, ecosystem).forEach(bind);
+    if (!names.size) continue;
+    // Longest first, so "google.cloud" wins over "google".
+    const any = () => [...names.keys()].sort((a, b) => b.length - a.length).map(escape).join('|');
+    // One step further: in "const app = express()", app belongs to the package too. A plain result, as in "total = _.sum(list)", does not.
+    for (const [, made, waits, isNew, local, member] of compact.matchAll(new RegExp(`(?<![\\w$.])([\\w$]+)\\s*=\\s*(await\\s+)?(new\\s+)?(${any()})(?:\\.([\\w$]+))?\\(`, 'g'))) {
+      const called = member ?? names.get(local)?.exported;
+      if (isNew || (called ? BUILDS.test(called) : !waits)) bind({ local: made, exported: null, made: true });
     }
+    const use = new RegExp(`(?<![\\w$.])(${any()})(?![\\w$])(?:\\??\\.([A-Za-z_$][\\w$]*)|(\\())?`, 'g');
     // Blank out imports that span lines: listing a name is not using it.
     const body = text.replace(MULTILINE_IMPORT, (hit) => hit.replace(/[^\n]/g, ' '));
     body.split(/\r?\n/).forEach((line, i) => {
       if (/^\s*(?:\/\/|\/?\*|#)/.test(line)) return;
-      const at = `${path}:${i + 1}`;
-      const note = (used) => calls.set(used, (calls.get(used) ?? new Set()).add(at));
-      const imports = /^\s*(?:import|from)\b|\brequire\s*\(/.test(line);
-      for (const { local, exported, made } of bound) {
-        for (const [, member] of line.matchAll(new RegExp(`${word(local)}\\??\\.([A-Za-z_$][\\w$]*)`, 'g'))) note(member);
+      const note = (used) => calls.set(used, (calls.get(used) ?? new Set()).add(`${path}:${i + 1}`));
+      let imports = null;
+      for (const [, local, member, called] of line.matchAll(use)) {
+        const { exported, made } = names.get(local);
+        if (member) note(member);
+        imports ??= /^\s*(?:import|from)\b|\brequire\s*\(/.test(line);
         if (imports) continue;
-        if (exported ? new RegExp(word(local)).test(line) : !made && new RegExp(`${word(local)}\\(`).test(line)) note(exported ?? local);
+        if (exported) note(exported);
+        else if (called && !made) note(local);
       }
     });
   }
@@ -199,33 +214,43 @@ export const projectPage = `(body) => {
 
 /** Read public pages through Produck, or straight from GitHub when that fails and the page is a plain file. */
 async function readPages(router, urls, retry, enough = () => true) {
-  const wanted = urls.filter((url) => !(Date.now() - pages.get(url)?.at < CACHE_MS));
+  const found = new Map(urls.filter((url) => Date.now() - pages.get(url)?.at < CACHE_MS).map((url) => [url, pages.get(url)]));
+  const wanted = urls.filter((url) => !found.has(url));
   const replies = await router.callMany('reader', wanted.map((url) => ({ body: { url, formats: ['markdown'], onlyMainContent: true } })), projectPage);
   await Promise.all(wanted.map(async (url, i) => {
     let { text, cut } = replies[i].ok ? replies[i].data : { text: '', cut: false };
     let provider = 'Firecrawl';
     if ((!text || (cut && !enough(text))) && url.startsWith('https://raw.githubusercontent.com/')) {
       provider = 'GitHub';
-      text = await withRetry(async () => (await request(url)).text(), retry).then((t) => t.slice(0, MAX_TEXT), () => text);
+      text = await withRetry(async () => (await request(url, retry)).text(), retry).then((t) => t.slice(0, MAX_TEXT), () => text);
     }
-    if (text) pages.set(url, { at: Date.now(), text, provider });
+    if (!text) return;
+    found.set(url, { at: Date.now(), text, provider });
+    pages.delete(url);
+    pages.set(url, found.get(url));
+    // The oldest page goes first.
+    if (pages.size > CACHE_MAX) pages.delete(pages.keys().next().value);
   }));
-  return new Map(urls.filter((url) => pages.has(url)).map((url) => [url, pages.get(url)]));
+  return found;
 }
 
-const exists = (url) => request(url, { method: 'HEAD', signal: AbortSignal.timeout(10_000) }).then(() => true, () => false);
+const exists = (url, { signal } = {}) => request(url, { method: 'HEAD', signal, timeoutMs: 10_000 }).then(() => true, () => {
+  signal?.throwIfAborted();
+  return false;
+});
 
 /** Find the changelog in a package's own repository. */
 async function locate({ name, ecosystem, release }, retry) {
   const url = `https://api.deps.dev/v3/systems/${ecosystem.toLowerCase()}/packages/${encodeURIComponent(name)}/versions/${encodeURIComponent(release.version)}`;
-  const { links = [] } = await withRetry(async () => (await request(url)).json(), retry);
+  const { links = [] } = await withRetry(async () => (await request(url, retry)).json(), retry);
   const [, owner, repo] = /github\.com[/:]([\w.-]+)\/([\w.-]+)/.exec(links.find((l) => l.label === 'SOURCE_REPO')?.url ?? '') ?? [];
   if (!owner) return null;
   const slug = `${owner}/${repo.replace(/\.git$/, '')}`;
   // In a repo with many packages, the package's own file beats the shared one.
   const files = [`packages/${name.split('/').at(-1)}/CHANGELOG.md`, ...FILES];
-  const there = await Promise.all(files.map((file) => exists(`https://raw.githubusercontent.com/${slug}/HEAD/${file}`)));
-  return { slug, file: files[there.indexOf(true)] ?? null };
+  // One at a time: GitHub limits requests, and the first or second name is usually right.
+  for (const file of files) if (await exists(`https://raw.githubusercontent.com/${slug}/HEAD/${file}`, retry)) return { slug, file };
+  return { slug, file: null };
 }
 
 async function check(finding, { router, versions, files, retry }) {
@@ -248,13 +273,19 @@ async function check(finding, { router, versions, files, retry }) {
   }
   // Some projects keep notes on GitHub's release pages. The first release of each line holds the breaking changes.
   const absent = release.lines.filter((v) => !releases.some((r) => versions.valid(r.version) && versions.line(r.version) === versions.line(v)));
-  const tags = (await Promise.all(absent.slice(-3).map(async (v) => {
-    for (const tag of [`v${v}`, v, `${name}@${v}`]) {
-      const url = `https://github.com/${place.slug}/releases/tag/${encodeURIComponent(tag)}`;
-      if (await exists(url)) return { version: v, url };
+  const tags = [];
+  let styles = [(v) => `v${v}`, (v) => v, (v) => `${name}@${v}`];
+  // Newest first. A project names its tags one way, so the first hit settles it, and a miss on all of them ends the search.
+  for (const v of absent.slice(-3).reverse()) {
+    for (const style of styles) {
+      const url = `https://github.com/${place.slug}/releases/tag/${encodeURIComponent(style(v))}`;
+      if (!await exists(url, retry)) continue;
+      tags.push({ version: v, url });
+      styles = [style];
+      break;
     }
-    return null;
-  }))).filter(Boolean);
+    if (!tags.length) break;
+  }
   const notes = await readPages(router, tags.map((t) => t.url), retry);
   for (const { version: v, url } of tags) {
     if (!notes.has(url)) continue;

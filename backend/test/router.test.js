@@ -131,3 +131,8 @@ test('an aborted scan makes no more calls and does not carry on with partial res
   await assert.rejects(router.callMany('vulnerabilities', [{ n: 1 }], project), { name: 'AbortError' });
   assert.equal(calls, 1);
 });
+
+test('an outage at Produck gives a short message, not its error page', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response('<!DOCTYPE html><p>Error code: 503</p>', { status: 503 }));
+  await assert.rejects(connect({ apiKey: 'test' }), (error) => error.status === 503 && /not available right now \(error 503\)/.test(error.message) && !error.message.includes('<'));
+});

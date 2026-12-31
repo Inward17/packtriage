@@ -26,6 +26,28 @@ test('finds what the code uses, with places', () => {
   assert.deepEqual([...py], [['load', ['a.py:5']], ['dump', ['a.py:6']]]);
 });
 
+test('follows what a package builds, not what its functions return', () => {
+  const used = (name, text, ecosystem) => [...findCalls(name, [{ path: 'a', text }], ecosystem).keys()];
+  assert.deepEqual(used('lodash', "const _ = require('lodash');\nconst total = _.sum(list);\ntotal.toFixed(2);"), ['sum']);
+  assert.deepEqual(used('axios', "const axios = require('axios');\nconst res = await axios.get(u);\nconst raw = await axios(u);\nuse(res.data, raw.body);"), ['get', 'axios']);
+  assert.deepEqual(used('axios', "import axios from 'axios';\nconst api = axios.create();\napi.post(u);"), ['create', 'post']);
+  assert.deepEqual(used('express', "import { Router } from 'express';\nconst r = Router();\nr.param(1);"), ['Router', 'param']);
+  assert.deepEqual(used('pg', "const { Pool } = require('pg');\nconst db = new Pool();\ndb.query(q);"), ['Pool', 'query']);
+  assert.deepEqual(used('requests', 'import requests\ns = requests.Session()\nr = requests.get(u)\ns.mount(a)\nr.json()', 'PyPI'), ['Session', 'get', 'mount']);
+});
+
+test('stays fast on large and malformed code', () => {
+  const repeat = (n, line) => Array.from({ length: n }, (_, i) => line(i)).join('');
+  const files = [
+    repeat(5000, (i) => `const v${i} = _.sum(list${i});\n`), repeat(5000, (i) => `const v${i} = _.chain(list${i});\n`), repeat(2000, (i) => `const v${i} = _.create(x);\n`),
+    repeat(16000, () => 'const { a\n'), repeat(16000, () => 'import a\n'), `import a${' '.repeat(50000)}b`, 'a'.repeat(300000),
+  ].map((text, i) => ({ path: `${i}.js`, text: `const _ = require('lodash');\n${text}` }));
+  const started = performance.now();
+  assert.equal(findCalls('lodash', files).has('sum'), true);
+  // Takes well under a second. Before the names were limited, one of these files took over 20.
+  assert.ok(performance.now() - started < 4000);
+});
+
 test('never calls an upgrade safe when it could not tell', () => {
   const run = (text, code, lines = ['2.0.0']) => compareChanges({ releases: readReleases(text), from: '1.0.0', to: '3.0.0', lines, versions: npm, calls: new Map(code.map((c) => [c, ['a.js:1']])), source: null });
   const log = '## 2.0.0\n- Removed `old()`, use `verify()` instead\n## 1.0.0\n- Removed `ancient()`';
@@ -51,7 +73,9 @@ test('reads a page that Produck cut short, wherever the cut falls', () => {
 test('falls back to GitHub for the changelog, and stays honest when nothing loads', async (t) => {
   const log = '## 2.0.0\n- Removed `old()`\n## 1.0.0\n- first';
   let up = true;
+  const asked = [];
   t.mock.method(globalThis, 'fetch', async (url) => {
+    asked.push(String(url));
     if (!up) return new Response('', { status: 404 });
     if (String(url).includes('deps.dev')) return Response.json({ links: [{ label: 'SOURCE_REPO', url: 'git+https://github.com/o/r.js.git' }] });
     return new Response(log, { status: String(url) === 'https://raw.githubusercontent.com/o/r.js/HEAD/CHANGELOG.md' ? 200 : 404 });
@@ -63,6 +87,7 @@ test('falls back to GitHub for the changelog, and stays honest when nothing load
   await addBreaking(router, [good, same], options);
   assert.equal(good.breaking.status, 'touches');
   assert.equal(good.breaking.provider, 'GitHub');
+  assert.ok(asked.length <= 4, 'stops at the first changelog it finds');
   assert.equal(same.breaking, undefined, 'only breaking releases are checked');
   up = false;
   await addBreaking(router, [bad], options);

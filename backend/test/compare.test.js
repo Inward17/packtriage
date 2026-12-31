@@ -31,8 +31,19 @@ test('says what is left, what is new and when nothing changed', () => {
   const half = compareScans(before, result(['a@1.5.0'], [['a', 'fix-now', ['CVE-2']]]));
   assert.deepEqual([half.status, half.left[0].remaining, half.left[0].threats, half.fixed[0].to], ['open', 1, 2, []]);
   const swapped = compareScans(before, result(['a@2.0.0', 'c@1.0.0'], [['c', 'fix-now', ['CVE-9']]]));
-  assert.deepEqual([swapped.status, names(swapped.added)], ['open', ['c']], 'a new urgent problem is not a confirmed fix');
+  assert.deepEqual([swapped.status, names(swapped.added)], ['new', ['c']], 'a new urgent problem is not a confirmed fix');
+  assert.doesNotMatch(swapped.title, /still/);
   assert.throws(() => compareScans(before, { ...before, repo: 'o/other' }), /different repos/);
+});
+
+test('the title never says more than the second scan showed', () => {
+  const first = result(['a@1.0.0'], [['a', 'schedule', ['CVE-1', 'CVE-2']]]);
+  const title = (installed, findings, extra) => compareScans(first, result(installed, findings, extra)).title;
+  assert.equal(title(['a@2.0.0'], []), 'Fix confirmed for 1 package');
+  assert.equal(title(['a@2.0.0', 'b@1.0.0'], [['b', 'schedule', ['CVE-3']]]), '1 fixed, but 1 package has new threats');
+  assert.equal(title(['a@2.0.0'], [['a', 'schedule', ['CVE-4']]]), '1 fixed, but 1 package has new threats');
+  assert.equal(title(['a@1.5.0'], [['a', 'schedule', ['CVE-2']]]), 'Partly fixed: 1 package still vulnerable');
+  assert.equal(title(['a@1.5.0'], [['a', 'fix-now', ['CVE-2']], ['b', 'watch', ['CVE-3']]]), 'Not finished: 1 package still needs fixing now, and 1 package has new threats');
 });
 
 test('the proof is part of a Markdown report', () => {

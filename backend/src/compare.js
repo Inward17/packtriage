@@ -43,16 +43,21 @@ export function compareScans(before, after) {
     if (threats) added.push({ name: item.name, tier: item.tier, from: versionsIn(before, item), to: versionsIn(after, item), threats });
   }
 
-  const urgent = new Set([...left.filter((p) => p.urgent), ...added.filter((p) => p.tier === 'fix-now')].map((p) => p.name)).size;
+  const urgent = left.filter((p) => p.urgent).length;
   const cleared = fixed.filter((p) => p.tier === 'fix-now').length;
-  const progress = fixed.length || left.some((p) => p.remaining < p.threats);
-  const status = urgent ? (progress ? 'open' : 'unchanged') : unknown.length ? 'unsure' : progress ? 'confirmed' : 'unchanged';
+  const partly = left.some((p) => p.remaining < p.threats);
+  const progress = fixed.length || partly;
+  // Only a scan with a package fully fixed and nothing new may say "confirmed".
+  const status = urgent ? (progress ? 'open' : 'unchanged') : added.length ? 'new' : unknown.length ? 'unsure' : fixed.length ? 'confirmed' : partly ? 'partly' : 'unchanged';
+  const surprise = added.length ? `${plural(added.length, 'package')} ${added.length === 1 ? 'has' : 'have'} new threats` : '';
   const title = {
     confirmed: cleared ? `Fix confirmed: ${cleared === 1 ? 'the urgent package is' : `all ${cleared} urgent packages are`} clear` : `Fix confirmed for ${plural(fixed.length, 'package')}`,
     open: `Not finished: ${plural(urgent, 'package')} still ${urgent === 1 ? 'needs' : 'need'} fixing now`,
+    new: fixed.length ? `${fixed.length} fixed` : partly ? 'Partly fixed' : 'Nothing is fixed yet',
     unsure: `Could not confirm ${plural(unknown.length, 'package')}`,
+    partly: `Partly fixed: ${plural(left.length, 'package')} still vulnerable`,
     unchanged: 'Nothing is fixed yet',
-  }[status];
+  }[status] + (surprise && (status === 'new' ? `, but ${surprise}` : `, and ${surprise}`));
   const proof = {
     repo: before.repo, status, title, summary: `Vulnerable packages went from ${before.vulnerable} to ${after.vulnerable}, and known threats from ${before.advisories} to ${after.advisories}`,
     before: side(before), after: side(after), fixed, left, unknown, added,

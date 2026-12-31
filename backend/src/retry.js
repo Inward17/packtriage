@@ -16,14 +16,18 @@ const MAX_WAIT_MS = 65_000;
 /**
  * Run `fn`, retrying only failures that can clear up on their own.
  * Use it for reads. Writes must check for an existing result instead.
+ * Aborting `signal` stops further attempts.
  */
 export async function withRetry(fn, {
   attempts = 5,
   baseMs = 500,
   sleep = (ms) => new Promise((done) => setTimeout(done, ms)),
   onRetry = () => {},
+  signal,
 } = {}) {
   for (let attempt = 1; ; attempt++) {
+    // Not a CallError, so a stopped scan is never retried.
+    signal?.throwIfAborted();
     try {
       return await fn(attempt);
     } catch (error) {

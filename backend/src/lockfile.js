@@ -132,7 +132,7 @@ export function parseYarn({ text, manifests }) {
   };
   const roots = manifests.filter((m) => /(?:^|\/)package\.json$/.test(m.path)).flatMap((m) => {
     try {
-      return listed(JSON.parse(m.text)).flatMap(([label, spec, ships]) => find(label, spec).map((id) => ({ label, id, ships })));
+      return listed(JSON.parse(m.text)).flatMap(([label, spec, ships]) => find(label, spec).map((id) => ({ label, id, ships: ships && !m.example, own: !m.example })));
     } catch {
       return [];
     }

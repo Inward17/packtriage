@@ -107,7 +107,12 @@ export function parsePoetry({ text, manifests }) {
     nodes.set(id, { name, version: p.version, entry: p });
     byName.set(name, [...(byName.get(name) ?? []), id]);
   }
-  const project = toml(manifests.find((m) => /(?:^|\/)pyproject\.toml$/.test(m.path))?.text ?? '', 'pyproject.toml');
+  let project;
+  try {
+    project = toml(manifests.find((m) => /(?:^|\/)pyproject\.toml$/.test(m.path))?.text ?? '', 'pyproject.toml');
+  } catch (error) {
+    return allDirect([...nodes.values()].map((p) => flat(p.name, p.version, false)), error);
+  }
   const { poetry = {} } = project.tool ?? {};
   const groups = Object.entries(poetry.group ?? {}).map(([name, g]) => [Object.keys(g.dependencies ?? {}), name === 'main']);
   const roots = [
@@ -135,6 +140,9 @@ export function parsePoetry({ text, manifests }) {
 
 const flat = (name, version, dev) => ({ name: pypiName(name), version, dev, direct: true, via: [pypiName(name)], requiredBy: [] });
 
+/** The lockfile is fine even when the project file beside it is not, so check everything and say what is unknown. */
+const allDirect = (list, error) => Object.assign(list, { note: `${error.message}, so every package it locks is treated as installed by name` });
+
 export function parsePipfile({ text, manifests = [] }) {
   let lock;
   try {
@@ -149,10 +157,20 @@ export function parsePipfile({ text, manifests = [] }) {
   const pipfile = manifests.find((m) => /(?:^|\/)Pipfile$/.test(m.path));
   if (!pipfile) return list;
   // The lockfile does not say what pulls a package in, only the Pipfile says what the project asked for.
-  const project = toml(pipfile.text, 'Pipfile');
+  let project;
+  try {
+    project = toml(pipfile.text, 'Pipfile');
+  } catch (error) {
+    return allDirect(list, error);
+  }
   const listed = new Set([project.packages, project['dev-packages']].flatMap((group) => Object.keys(group ?? {})).map(pypiName));
   return list.map((p) => (listed.has(p.name) ? p : { ...p, direct: false, via: [] }));
 }
+
+// Whole words only: requirements-latest.txt is not a test file.
+const DEV_FILE = /(?:^|[-_.])(?:dev(?:el(?:op(?:ment)?)?)?|test(?:s|ing)?|lint(?:ers?|ing)?|docs?)(?=[-_.]|$)/i;
+// What pip-compile and uv write after "# via": a package, a file, or the project with its file in brackets.
+const PARENT = /^(?:-[rc]\s+\S.*|[A-Za-z0-9][\w.-]*(?:\[[^\]]*\])?(?:\s+\([^)]*\))?)$/;
 
 /**
  * Only exact pins name an installed version. Everything else is reported back as unpinned.
@@ -163,15 +181,20 @@ export function parseRequirements({ files }) {
   const unpinned = new Set();
   let annotated = false;
   for (const { path, text } of files) {
-    const dev = /dev|test|lint|docs?\b/i.test(path.slice(path.lastIndexOf('/') + 1));
+    const dev = DEV_FILE.test(path.slice(path.lastIndexOf('/') + 1));
     let current = null;
+    let inVia = false;
     for (const raw of text.replace(/\\\r?\n/g, ' ').split(/\r?\n/)) {
-      const [, listed] = /^\s+#(?:\s*via)?\s*(.*)$/.exec(raw) ?? [];
+      const [, via, listed] = /^\s+#\s*(?:(via)\b)?\s*(.*)$/.exec(raw) ?? [];
       if (listed !== undefined) {
-        annotated ||= /#\s*via\b/.test(raw);
-        for (const parent of listed.split(',').map((p) => p.trim()).filter(Boolean)) current?.parents.add(parent);
+        if (via) annotated = inVia = true;
+        // More parents follow on indented lines. Any other comment is a person's note.
+        if (via || (inVia && /^\s+#\s{2,}/.test(raw))) {
+          for (const parent of listed.split(',').map((p) => p.trim())) if (PARENT.test(parent)) current?.parents.add(parent.replace(/\[.*\]/, ''));
+        }
         continue;
       }
+      inVia = false;
       const line = raw.replace(/(?:^|\s)#.*$/, '').trim();
       if (!line) continue;
       current = null;

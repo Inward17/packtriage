@@ -53,7 +53,7 @@ These are fetched without Produck: the repo archive, exploit likelihood scores f
 - `/fix-vulnerabilities` cleared every Fix now package in the demo app twice. The first run had no saved workflow and took 47 turns and 118 seconds. The second reused the one saved in Produck and took 40 turns and 93 seconds. That is one run each, and the permissions and instructions also improved in between, so not all of the gain comes from reuse.
 - On `we45/Vulnerable-Flask-App`, a deliberately old Python app, it found the use of `before_first_request`, which Flask 2.3 removed, on the right line.
 - After the demo app's upgrades, the 7 packages PackTriage still lists are the same ones `npm audit` lists, again apart from `mocha`.
-- 71 automated tests cover lockfile reading, ranking, breaking changes, before and after comparison, retries, issue drafts, the server and a full scan.
+- 81 automated tests cover lockfile reading, ranking, breaking changes, before and after comparison, retries, issue drafts, the server and a full scan.
 
 ## Limits
 

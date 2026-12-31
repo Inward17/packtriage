@@ -192,3 +192,39 @@ test('a fix that exists only as a test release is not a reason to upgrade now', 
     ['beta-a', 'schedule', 'No stable fix for beta-a yet, only the test release 2.0.0-beta.1'],
   ]);
 });
+
+test('a release with no known date is never treated as old enough', () => {
+  const old = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  const pick = (list) => pickRelease(MANAGERS.npm.versions, list.map(([version, at]) => ({ version, at, deprecated: false })), '1.1.0');
+  const step = (release) => fixStep({ name: 'x', version: '1.0.0', direct: true, target: '1.1.0', release });
+  assert.equal(step(pick([['1.1.0', old], ['1.2.0', null]])), 'npm install x@1.1.0  (skips 1.2.0, release date unknown)');
+  assert.equal(step(pick([['1.1.0', null]])), 'npm install x@1.1.0  (release date unknown, so check how new it is first)');
+});
+
+test('a description or keyword does not count as using a package', () => {
+  const usage = (json) => [...findUsage(['@babel/core', '@s/cli'], [], [JSON.stringify(json)]).values()];
+  assert.deepEqual(usage({ description: 'The core cli', keywords: ['core'], license: 'cli' }), ['not-found', 'not-found']);
+  assert.deepEqual(usage({ scripts: { types: 'cli build' }, babel: { extends: '@babel/core' } }), ['unknown', 'unknown']);
+});
+
+test('a package only an example app asks for is not the project\'s own', () => {
+  const text = '"left@^1":\n  version "1.0.0"\n\n"right@^1":\n  version "1.0.0"\n  dependencies:\n    deep "^1"\n\n"deep@^1":\n  version "1.0.0"\n';
+  const manifests = [{ path: 'package.json', text: '{"dependencies":{"right":"^1"}}' }, { path: 'examples/demo/package.json', text: '{"dependencies":{"left":"^1","deep":"^1"}}', example: true }];
+  assert.deepEqual(MANAGERS.yarn.parse({ text, manifests }).map((p) => [p.name, p.direct, p.dev]), [['left', false, true], ['right', true, false], ['deep', false, false]]);
+});
+
+test('stopping a scan stops its download, and a folder link gets a clear message', async (t) => {
+  const stop = new AbortController();
+  const signals = [];
+  t.mock.method(globalThis, 'fetch', (url, { signal }) => new Promise((_, reject) => {
+    signals.push(signal);
+    signal.addEventListener('abort', () => reject(signal.reason));
+  }));
+  const router = { routes: async () => ({}), callMany: async () => assert.fail('no Produck call after a stop') };
+  const running = scan({ owner: 'o', repo: 'r' }, { router, signal: stop.signal });
+  stop.abort();
+  await assert.rejects(running, { name: 'AbortError' });
+  assert.deepEqual(signals.map((s) => s.aborted), [true], 'stopped, and not tried again');
+  t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 404 }));
+  await assert.rejects(scan({ owner: 'o', repo: 'r', ref: 'main/src' }, { router }), /Links to a folder do not work/);
+});
