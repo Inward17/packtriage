@@ -39,6 +39,13 @@ export const pep440 = {
     const [a, b] = [parts(from).release, parts(to).release];
     return a[0] !== b[0] || (b[0] === 0 && (a[1] ?? 0) !== (b[1] ?? 0));
   },
+  /** Not an alpha, beta, release candidate or development build. */
+  stable: (version) => /^v?(?:\d+!)?\d+(?:\.\d+)*(?:[-_.]?(?:post|rev|r)[-_.]?\d*|-\d+)?(?:\+.*)?$/i.test(version.trim()),
+  /** The release line, such as 4 or 0.23. */
+  line(version) {
+    const [major, minor = 0] = parts(version).release;
+    return major ? `${major}` : `0.${minor}`;
+  },
   /** True or false for plain comparisons, null for anything this does not understand. */
   satisfies(version, range) {
     if (!range || range.trim() === '*') return true;

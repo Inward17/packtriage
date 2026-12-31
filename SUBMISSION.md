@@ -19,6 +19,8 @@ Paste a public GitHub repo. PackTriage checks every installed package, then sort
 
 On the demo app, the alerts become **4 upgrades to make now** and 2 to watch. Each one shows a severity score out of 100 (the official CVSS score times ten), what the threat could do in plain words, its reasons, the exact command to run, and a ready-written GitHub issue. You review and submit the issue yourself.
 
+It suggests the safest stable version, not the newest one: a release in the nearest fixed line that has been out for at least a week. Test releases are never suggested, and if the only fix is newer than a week, it says so.
+
 It reads npm, pnpm, Yarn, uv, Poetry, Pipenv and pip files, and runs with Node or Docker.
 
 ## How it uses Produck
@@ -28,7 +30,7 @@ It reads npm, pnpm, Yarn, uv, Poetry, Pipenv and pip files, and runs with Node o
 - **Real APIs behind it:** OSV for known vulnerabilities, Tavily and Exa for public exploit write-ups, and GitHub to check whether the issue already exists.
 - **The Produck plugin** closes the loop in Claude Code. `/fix-vulnerabilities owner/name` looks for a saved workflow, scans the repo, makes the upgrades in a local copy, checks them, and offers to save the steps in Produck for the next repo.
 
-Three things are fetched without Produck: the repo archive, exploit likelihood scores from FIRST (Produck has no route for them), and GitHub issues when Produck's GitHub route is rate limited.
+Four things are fetched without Produck: the repo archive, exploit likelihood scores from FIRST and release dates from deps.dev (Produck has no route for either), and GitHub issues when Produck's GitHub route is rate limited.
 
 ## When things go wrong
 
@@ -43,7 +45,7 @@ Three things are fetched without Produck: the repo archive, exploit likelihood s
 - On the demo app, it matches `npm audit` except for `mocha`, which npm counts only because of the packages it depends on.
 - On OWASP NodeGoat, it checked all 1,091 packages in 56 seconds, including two rate limit waits.
 - In a copy of the demo app, running the 4 suggested upgrades cleared every package marked Fix now, confirmed with `npm audit`.
-- 58 automated tests cover lockfile reading, ranking, retries, issue drafts, the server and a full scan.
+- 61 automated tests cover lockfile reading, ranking, retries, issue drafts, the server and a full scan.
 
 ## Limits
 

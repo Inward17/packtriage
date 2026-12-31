@@ -352,7 +352,7 @@ function fixBlock(g) {
     const blocked = g.findings.some((f) => f.fix.startsWith('Upgrade'));
     const steps = [...new Set(g.findings.map((f) => f.fix).filter((fix) => /^(?:Set|Delete) /.test(fix)))];
     if (steps.length) return el('div', {}, ...steps.map((step) => el('p', {}, `${step.replace(/ {2}\((.)(.*)\)$/, (_, first, rest) => `. ${first.toUpperCase()}${rest}`)}.`)));
-    return el('p', {}, blocked ? `Upgrade ${g.title}. The installed version does not accept the fixed packages.` : 'No fixed version yet.');
+    return el('p', {}, blocked ? `Upgrade ${g.title}. The installed version does not accept the fixed packages.` : g.findings.find((f) => f.fix.startsWith('No stable'))?.fix.concat('.') ?? 'No fixed version yet.');
   }
   return commandBlock(commands, `Copy commands for ${g.title}`);
 }

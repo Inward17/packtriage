@@ -187,7 +187,7 @@ test('matches advisories only within the same ecosystem', () => {
 test('gives the right command for each package manager', () => {
   const p = { name: 'x', version: '1.0.0', target: '1.2.0', direct: false, via: ['a'], requiredBy: [{ parent: 'a@1.0.0', range: null }] };
   assert.equal(fixStep({ ...p, manager: 'uv' }), 'uv lock --upgrade-package x  (if it stays on the old version, upgrade a)');
-  assert.equal(fixStep({ ...p, manager: 'uv', direct: true }), 'uv add "x>=1.2.0"');
+  assert.equal(fixStep({ ...p, manager: 'uv', direct: true }), 'uv add "x>=1.2.0,<2"');
   assert.equal(fixStep({ ...p, manager: 'pnpm', direct: true, dev: true }), 'pnpm add -D x@1');
   assert.match(fixStep({ ...p, manager: 'yarn', classic: true, requiredBy: [{ parent: 'a@1.0.0', range: '^1.0.0' }] }), /^Delete the x entry/);
   assert.match(fixStep({ ...p, manager: 'poetry', requiredBy: [{ parent: 'a@1.0.0', range: '>=1.0,<1.1' }] }), /^Upgrade a@1\.0\.0/);

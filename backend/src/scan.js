@@ -2,6 +2,7 @@ import { bandOf, explain, scoreOf } from './explain.js';
 import { MANAGERS } from './managers.js';
 import { findPythonUsage, pypiName } from './python.js';
 import { bySeverity, compareFindings, mergeAdvisories, rank } from './rank.js';
+import { loadReleases, pickRelease } from './releases.js';
 import { findUsage, loadRepo, request } from './repo.js';
 import { CallError, withRetry } from './retry.js';
 
@@ -122,18 +123,49 @@ async function loadEpss(cves, retry) {
 }
 
 /** Plain instruction for getting one package to its fixed version. Notes follow two spaces and an open bracket. */
-export function fixStep({ name, version, direct, dev, via = [], target, requiredBy, manager = 'npm', classic, group }) {
+export function fixStep({ name, version, direct, dev, via = [], target, testFix, release, requiredBy, manager = 'npm', classic, group }) {
   const { versions, install, update } = MANAGERS[manager];
-  if (!target) return `No fixed version of ${name} yet`;
-  if (direct) return `${install(name, target, dev, group)}${versions.breaking(version, target) ? '  (breaking release: read its changelog first)' : ''}`;
+  if (!target) return testFix ? `No stable fix for ${name} yet, only the test release ${testFix}` : `No fixed version of ${name} yet`;
+  const spec = MANAGERS[manager].spec(target, release);
+  const ago = (days) => (days < 1 ? 'today' : `${days} day${days === 1 ? '' : 's'} ago`);
+  if (direct) {
+    const warnings = [
+      versions.breaking(version, release?.version ?? target) && 'breaking release: read its changelog first',
+      release?.fresh && `released ${ago(release.days)}, so check for reported problems first`,
+      release?.skipped && `skips ${release.skipped.version}, released ${ago(release.skipped.days)}`,
+    ].filter(Boolean);
+    return `${install(name, spec, dev, group)}${warnings.length ? `  (${warnings.join('; ')})` : ''}`;
+  }
   const blockers = requiredBy.filter(({ range }) => range !== null && versions.satisfies(target, range) === false);
   if (!blockers.length) {
     // Some lockfiles leave out which versions a parent accepts.
     const unsure = requiredBy.some(({ range }) => range === null || versions.satisfies(target, range) === null);
-    return `${update(name, { classic, target })}${unsure && via.length ? `  (if ${manager === 'pip' ? 'pip reports a conflict' : 'it stays on the old version'}, upgrade ${via.length > MANY ? 'the packages that pull it in' : via.join(' and ')})` : ''}`;
+    return `${update(name, { classic, spec })}${unsure && via.length ? `  (if ${manager === 'pip' ? 'pip reports a conflict' : 'it stays on the old version'}, upgrade ${via.length > MANY ? 'the packages that pull it in' : via.join(' and ')})` : ''}`;
   }
   const ranges = [...new Set(blockers.map((b) => b.range))].join(' or ');
   return `Upgrade ${blockers.map((b) => b.parent).join(' and ')} (${blockers.length > 1 ? 'they accept' : 'it accepts'} only ${name} ${ranges})`;
+}
+
+/** Replace fixes that are only test releases, and choose the release to suggest for packages that are installed by name. */
+async function chooseReleases(rows, notes, retry) {
+  const isTest = (p, v) => v && !VERSIONS[p.ecosystem].stable(v);
+  const named = (p) => p.direct || p.manager === 'pip';
+  const wanted = rows.filter(({ p, advisories }) => advisories.some((a) => a.fixedIn && (named(p) || isTest(p, a.fixedIn))));
+  const releases = {};
+  for (const ecosystem of Object.keys(VERSIONS)) {
+    const names = new Set(wanted.filter(({ p }) => p.ecosystem === ecosystem).map(({ p }) => p.name));
+    releases[ecosystem] = await loadReleases(ecosystem, names, retry);
+    if (releases[ecosystem].size < names.size) notes.push('Release dates are missing for some packages, so check how new those versions are before you upgrade');
+  }
+  return rows.map(({ p, advisories }) => {
+    const { compare } = VERSIONS[p.ecosystem];
+    const history = releases[p.ecosystem].get(p.name) ?? [];
+    const pick = (version) => pickRelease(VERSIONS[p.ecosystem], history, version);
+    const stable = advisories.map((a) => (isTest(p, a.fixedIn) ? { ...a, fixedIn: pick(a.fixedIn)?.version ?? null, testFix: a.fixedIn } : a));
+    const last = (list) => list.filter(Boolean).sort(compare).at(-1) ?? null;
+    const target = last(stable.map((a) => a.fixedIn));
+    return { p, advisories: stable, target, testFix: last(stable.map((a) => a.testFix)), release: target && named(p) ? pick(target) : null };
+  });
 }
 
 /** One group per upgrade decision: everything a direct dependency brings in moves together. */
@@ -244,8 +276,7 @@ export async function scan(target, { router, progress = () => {}, retry } = {}) 
 
   const direct = (ecosystem) => [...new Set(packages.filter((p) => p.ecosystem === ecosystem).flatMap((p) => p.via))];
   const usage = { npm: findUsage(direct('npm'), sources, manifests), PyPI: findPythonUsage(direct('PyPI'), python) };
-  const findings = [...found].map(([p, vulns]) => {
-    const advisories = mergeAdvisories(vulns.map((v) => {
+  const rows = [...found].map(([p, vulns]) => ({ p, advisories: mergeAdvisories(vulns.map((v) => {
       const ids = [v.id, ...v.aliases];
       const score = scoreOf(v.vectors);
       const scores = ids.map((id) => epss.get(id)).filter((s) => s !== undefined);
@@ -253,11 +284,12 @@ export async function scan(target, { router, progress = () => {}, retry } = {}) 
         ids, sources: ['osv'], severity: v.severity?.toLowerCase() ?? bandOf(score), score, cwes: v.cwes, epss: scores.length ? Math.max(...scores) : null,
         fixedIn: fixFor(p.version, p.name, v.affected, p.ecosystem), summary: v.summary, url: `https://osv.dev/vulnerability/${encodeURIComponent(v.id)}`,
       };
-    }), VERSIONS[p.ecosystem].compare).map((a) => ({ ...a, meaning: explain(a.cwes) })).sort(bySeverity);
+    }), VERSIONS[p.ecosystem].compare).map((a) => ({ ...a, meaning: explain(a.cwes) })).sort(bySeverity) }));
+  progress('Checking how new the fixed versions are');
+  const findings = (await chooseReleases(rows, notes, retry)).map(({ p, advisories, target, testFix, release }) => {
     const uses = p.via.map((dep) => usage[p.ecosystem].get(dep));
     const packageUsage = uses.includes('imported') ? 'imported' : uses.includes('unknown') || !uses.length ? 'unknown' : 'not-found';
-    const target = advisories.map((a) => a.fixedIn).filter(Boolean).sort(VERSIONS[p.ecosystem].compare).at(-1) ?? null;
-    const finding = { ...p, index: packages.indexOf(p), usage: packageUsage, advisories, target, ...rank({ dev: p.dev, usage: packageUsage, advisories }) };
+    const finding = { ...p, index: packages.indexOf(p), usage: packageUsage, advisories, target, testFix, release, ...rank({ dev: p.dev, usage: packageUsage, advisories }) };
     return { ...finding, fix: fixStep(finding) };
   });
 

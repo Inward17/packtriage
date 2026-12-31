@@ -69,7 +69,8 @@ export function rank({ dev, usage, advisories }) {
     reasons.push('Your code imports it, or imports the package that pulls it in');
     if (serious.length && fixable) tier = 'fix-now';
   }
-  reasons.push(advisories.some((a) => a.fixedIn) ? 'A fixed version is available' : 'No fixed version yet');
+  reasons.push(advisories.some((a) => a.fixedIn) ? 'A fixed version is available'
+    : advisories.some((a) => a.testFix) ? 'Only a test release fixes it so far' : 'No fixed version yet');
   return { tier, severity, score, epss, reasons };
 }
 

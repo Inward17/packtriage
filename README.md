@@ -60,6 +60,7 @@ The key is passed in when the container starts and is never stored in the image.
 | Read the lockfiles and source files | GitHub archive | Direct |
 | Match every installed version to known vulnerabilities | OSV | **Produck** |
 | Look up how likely each CVE is to be exploited | FIRST EPSS | Direct (Produck has no route) |
+| Look up how long each fixed version has been out | deps.dev | Direct (Produck has no route) |
 | Find public write-ups about exploiting the worst ones | Tavily, then Exa | **Produck** |
 | Check whether the fix issue already exists | GitHub Issues | **Produck**, then direct |
 
@@ -86,7 +87,15 @@ Packages are grouped by the direct dependency that brings them in, because that 
 
 Inside each group, the most severe comes first. The score out of 100 is the official CVSS base score times ten (CVSS 4 when the advisory has it, otherwise CVSS 3). A few advisories have no score; those show their severity word instead. Each threat also gets a plain sentence on what it could do, based on the weakness type (CWE) in its advisory.
 
-For npm, pnpm and Yarn, the fix command asks for the newest version in the fixed release line (`express@4`), because the first fixed version can still pull in vulnerable packages.
+## Which version it suggests
+
+The safest stable version, not the newest one:
+
+- **Nearest fixed release line:** `express@4.22.3`, not Express 5. Python upgrades get an upper limit too, such as `"docutils>=0.23.2,<0.24"`.
+- **Out for at least 7 days:** hacked releases are usually caught within days. If a newer one is skipped, or the only fix is newer than that, the note beside the command says so.
+- **Stable only:** alpha, beta and release candidate versions are never suggested. If only a test release has the fix, the package goes to Schedule.
+
+Within that line it takes the newest version that passes, because the first fixed one can still pull in vulnerable packages. If deps.dev does not answer, npm, pnpm and Yarn commands name the line only (`express@4`) and the page says that release dates are missing.
 
 ## When something fails
 
@@ -100,6 +109,7 @@ See it happen: `PACKTRIAGE_SIMULATE_DOWN=tavily npm start`. Simulated failures a
 
 ## Limits
 
+- Release age is checked for the packages a command names, not for the indirect packages that come with them.
 - JavaScript and Python only. Other lockfiles in the repo are named in the results, not scanned.
 - Python packages without an exact version (`requests>=2`) cannot be checked. They are counted and listed.
 - A Python import name can differ from the package name, so a package with no import found goes to Schedule, never to Watch.

@@ -8,6 +8,7 @@ import { EXPORTS } from '../src/export.js';
 import { draftIssue, findExisting, issueUrl } from '../src/issue.js';
 import { MANAGERS } from '../src/managers.js';
 import { findPythonUsage, pep440 } from '../src/python.js';
+import { pickRelease } from '../src/releases.js';
 import { mergeAdvisories } from '../src/rank.js';
 import { findUsage } from '../src/repo.js';
 import { fixStep, scan } from '../src/scan.js';
@@ -103,7 +104,7 @@ test('Python fixes go to the group the package is in', () => {
   const text = '[[package]]\nname = "sphinx"\nversion = "1.0"\n';
   const manifests = [{ path: 'pyproject.toml', text: '[tool.poetry.group.docs.dependencies]\nSphinx = "*"\n' }];
   const [sphinx] = MANAGERS.poetry.parse({ text, manifests });
-  assert.equal(fixStep({ ...sphinx, target: '1.2', manager: 'poetry' }), 'poetry add --group docs "sphinx>=1.2"');
+  assert.equal(fixStep({ ...sphinx, target: '1.2', manager: 'poetry' }), 'poetry add --group docs "sphinx>=1.2,<2"');
 });
 
 test('the server answers only this computer and its own page', async (t) => {
@@ -150,4 +151,44 @@ test('a CSV export has one row per threat and no live formulas', () => {
   assert.ok(row.includes(`"'=HYPERLINK(""x"") | <b>@someone</b>"`) && row.includes(`"'@x/y"`));
   assert.equal(end, '');
   assert.deepEqual(JSON.parse(EXPORTS.json.write(exported)), exported);
+});
+
+const daysAgo = (days) => new Date(Date.now() - days * 24 * 60 * 60 * 1000 - 60_000).toISOString();
+
+test('suggests the newest stable release that has been out for a week', () => {
+  const history = (list) => list.map(([version, days, deprecated = false]) => ({ version, at: Date.parse(daysAgo(days)), deprecated }));
+  const pick = (list, target, versions = MANAGERS.npm.versions) => pickRelease(versions, history(list), target);
+  const settled = pick([['4.1.0', 90], ['4.2.0', 40], ['4.3.0', 2], ['4.4.0-beta.1', 60], ['5.0.0', 60]], '4.1.0');
+  assert.equal(fixStep({ name: 'x', version: '4.0.0', direct: true, target: '4.1.0', release: settled }), 'npm install x@4.2.0  (skips 4.3.0, released 2 days ago)');
+  const fresh = pick([['4.3.0', 1]], '4.3.0');
+  assert.equal(fixStep({ name: 'x', version: '3.0.0', direct: true, target: '4.3.0', release: fresh }), 'npm install x@4.3.0  (breaking release: read its changelog first; released 1 day ago, so check for reported problems first)');
+  assert.equal(pick([['4.1.0', 90], ['4.2.0', 40, true]], '4.1.0').version, '4.1.0');
+  assert.equal(pick([['2.0.0-rc.1', 90]], '2.0.0-beta.1'), null);
+  const python = pick([['0.23.1', 60], ['0.23.2', 1], ['0.24', 60]], '0.23.1', pep440);
+  assert.equal(fixStep({ name: 'x', version: '0.21', direct: true, manager: 'uv', target: '0.23.1', release: python }).split('  (')[0], 'uv add "x==0.23.1"');
+});
+
+test('Python test releases are told apart from stable ones', () => {
+  assert.deepEqual(['1.0', '1.0.post1', '1.0+local', '1!2.0'].map(pep440.stable), [true, true, true, true]);
+  assert.deepEqual(['1.0a1', '1.0rc1', '1.0.dev3', '2.0-beta.2'].map(pep440.stable), [false, false, false, false]);
+});
+
+test('a fix that exists only as a test release is not a reason to upgrade now', async (t) => {
+  const files = {
+    'package-lock.json': lock([['beta-a', '1.0.0'], ['beta-b', '1.0.0']], { 'beta-a': '1', 'beta-b': '1' }),
+    'src/index.js': "import 'beta-a'; import 'beta-b';",
+  };
+  const releases = { 'beta-a': ['2.0.0-beta.1'], 'beta-b': ['2.0.0-beta.1', '2.0.0'] };
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (String(url).includes('codeload')) return new Response(archive(files));
+    const name = /packages\/([^/]+)$/.exec(String(url))?.[1];
+    return releases[name] ? Response.json({ versions: releases[name].map((version) => ({ versionKey: { version }, publishedAt: daysAgo(30) })) }) : new Response('', { status: 400 });
+  });
+  const router = { routes: async () => ({}), callMany: async (need, calls) => calls.map(({ body }) => (need === 'vulnerabilities'
+    ? { ok: true, data: { next: null, vulns: [vuln(`CVE-${body.package.name}`, body.package.name, '2.0.0-beta.1')] } } : { ok: false, status: 503 })) };
+  const { groups } = await scan({ owner: 'o', repo: 'r' }, { router });
+  assert.deepEqual(groups.map((g) => [g.title, g.tier, g.findings[0].fix]), [
+    ['beta-b', 'fix-now', 'npm install beta-b@2.0.0  (breaking release: read its changelog first)'],
+    ['beta-a', 'schedule', 'No stable fix for beta-a yet, only the test release 2.0.0-beta.1'],
+  ]);
 });
