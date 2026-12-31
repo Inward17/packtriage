@@ -1,12 +1,15 @@
+import { statSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { usesText } from './breaking.js';
+import { compareScans } from './compare.js';
 import { commandsFor, EXPORTS } from './export.js';
 import { connect, Router } from './produck.js';
-import { parseRepo } from './repo.js';
+import { checkBranch, parseRepo } from './repo.js';
 import { scan } from './scan.js';
 
 const USAGE = `Usage: node backend/src/cli.js owner/name [options]
 
+  --fixed <where>     prove a fix: scan the repo, then a branch or a local folder, and compare
   --format <type>     print a report instead: md, csv or json
   --json              same as --format json
   --fail-on-fix-now   exit with code 2 when something needs fixing now
@@ -16,6 +19,7 @@ const TIERS = { 'fix-now': 'Fix now', schedule: 'Schedule', watch: 'Watch' };
 
 function print(result) {
   const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  if (result.proof) console.log(`\n${result.proof.text}`);
   console.log(`\n${result.repo}: ${result.vulnerable} vulnerable of ${count(result.packages, 'package')}, ${count(result.groups.length, 'upgrade')} to consider`);
   for (const note of result.notes) console.log(`Note: ${note}`);
   for (const [tier, name] of Object.entries(TIERS)) {
@@ -40,7 +44,7 @@ let tools;
 try {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { format: { type: 'string' }, json: { type: 'boolean' }, 'fail-on-fix-now': { type: 'boolean' }, verbose: { type: 'boolean' }, help: { type: 'boolean' } },
+    options: { fixed: { type: 'string' }, format: { type: 'string' }, json: { type: 'boolean' }, 'fail-on-fix-now': { type: 'boolean' }, verbose: { type: 'boolean' }, help: { type: 'boolean' } },
   });
   const format = values.format ?? (values.json ? 'json' : null);
   if (format && !Object.hasOwn(EXPORTS, format)) throw new Error('Choose md, csv or json for --format');
@@ -55,7 +59,15 @@ try {
       log: (e) => values.verbose && console.error(`  [${e.tool}] ${e.provider} ${e.route} calls=${e.calls ?? 1} failed=${e.failed ?? 0} status=${e.status} ${e.ms}ms try=${e.attempt ?? 1} ${e.message ?? ''}`),
     });
     // Progress goes to stderr, so the result can be piped.
-    const result = await scan(target, { router, progress: (m) => console.error(m) });
+    const progress = (m) => console.error(m);
+    let result;
+    if (values.fixed) {
+      // A folder wins over a branch with the same name.
+      const after = statSync(values.fixed, { throwIfNoEntry: false })?.isDirectory() ? { ...target, ref: undefined, folder: values.fixed } : { ...target, ref: checkBranch(values.fixed) };
+      const before = await scan(target, { router, progress, quick: true });
+      result = await scan(after, { router, progress, quick: true });
+      result.proof = compareScans(before, result);
+    } else result = await scan(target, { router, progress });
     if (format) process.stdout.write(EXPORTS[format].write(result));
     else print(result);
     if (values['fail-on-fix-now'] && result.groups.some((g) => g.tier === 'fix-now')) process.exitCode = 2;

@@ -109,7 +109,7 @@ async function matchVulnerabilities(router, packages, progress) {
     if (!failed.has(key(p)) && !cache.has(key(p))) cache.set(key(p), { at: Date.now(), vulns: found.get(p) ?? [] });
   }
   const names = (list) => [...new Set(list)].map((p) => `${p.name}@${p.version}`);
-  return { found, unchecked: names(unchecked), incomplete: names(incomplete) };
+  return { found, unchecked: names(unchecked), incomplete: names(incomplete), gaps: [...unchecked, ...incomplete].map((p) => `${p.ecosystem}:${p.name}`) };
 }
 
 /** Exploit likelihood from FIRST's public EPSS feed. Produck has no route for it. */
@@ -233,6 +233,7 @@ async function addEvidence(router, groups, notes) {
 /** Read every chosen lockfile into one package list, shipped packages first: if a limit cuts the scan short, they matter most. */
 function readPackages(locks, notes) {
   const packages = [];
+  const gaps = [];
   let skipped = 0;
   let failure = null;
   for (const lock of locks) {
@@ -249,6 +250,7 @@ function readPackages(locks, notes) {
     const { unpinned = [], classic } = list;
     if (unpinned.length) {
       skipped += unpinned.length;
+      gaps.push(...unpinned.map((name) => `${ecosystem}:${name}`));
       notes.push(`${unpinned.length === 1 ? '1 Python package has' : `${unpinned.length} Python packages have`} no exact version in ${lock.path}, so ${unpinned.length === 1 ? 'it was' : 'they were'} not checked: ${unpinned.slice(0, 5).join(', ')}${unpinned.length > 5 ? '…' : ''}`);
     }
     for (const p of list) {
@@ -256,19 +258,21 @@ function readPackages(locks, notes) {
     }
   }
   if (!packages.length) throw failure ?? new CallError(skipped ? 'No package here has an exact version, so there is nothing to check' : 'The lockfile lists no packages', { status: 422 });
-  return { packages: packages.sort((a, b) => a.dev - b.dev), skipped };
+  return { packages: packages.sort((a, b) => a.dev - b.dev), skipped, gaps };
 }
 
-export async function scan(target, { router, progress = () => {}, retry } = {}) {
+/** `target` is { owner, repo } with an optional `ref` (a branch) or `folder` (a local copy). `quick` skips everything that only adds detail. */
+export async function scan(target, { router, progress = () => {}, retry, quick = false } = {}) {
   const notes = [];
-  progress(`Downloading ${target.owner}/${target.repo}`);
+  const place = target.folder ?? `${target.owner}/${target.repo}${target.ref ? ` (${target.ref})` : ''}`;
+  progress(`${target.folder ? 'Reading' : 'Downloading'} ${place}`);
   // Find routes while the repo downloads. A failure surfaces on the first call that needs one.
   router.routes().catch(() => {});
-  const { locks, others, sources, python, manifests } = await loadRepo(target, retry, (mb) => progress(`Downloading ${target.owner}/${target.repo} (${mb} MB so far)`));
+  const { commit, locks, others, sources, python, manifests } = await loadRepo(target, retry, (mb) => progress(`Downloading ${place} (${mb} MB so far)`));
   if (others.length) notes.push(`Only ${locks.map((l) => l.path).join(' and ')} ${locks.length > 1 ? 'were' : 'was'} scanned. Not scanned: ${others.slice(0, 5).join(', ')}${others.length > 5 ? ` and ${others.length - 5} more` : ''}`);
-  const { packages, skipped } = readPackages(locks, notes);
+  const { packages, skipped, gaps } = readPackages(locks, notes);
   progress(`Checking ${packages.length} packages`, { packages: packages.map((p) => `${p.name}@${p.version}`), lockfiles: locks.map((l) => l.path) });
-  const { found, unchecked, incomplete } = await matchVulnerabilities(router, packages, progress);
+  const { found, unchecked, incomplete, gaps: missed } = await matchVulnerabilities(router, packages, progress);
   if (unchecked.length === packages.length && packages.length) {
     throw new CallError('The vulnerability database did not answer, so nothing was checked. Try again in a few minutes', { status: 503 });
   }
@@ -303,9 +307,14 @@ export async function scan(target, { router, progress = () => {}, retry } = {}) 
   const groups = groupFindings(findings);
   const result = {
     repo: `${target.owner}/${target.repo}`, lockfiles: locks.map((l) => l.path), scannedAt: new Date().toISOString(),
+    commit, ref: target.ref ?? null, folder: target.folder ?? null,
+    // What a later scan needs to tell "fixed" from "not checked".
+    installed: Object.fromEntries(Object.entries(Object.groupBy(packages, (p) => p.ecosystem)).map(([ecosystem, list]) => [ecosystem, list.map((p) => `${p.name}@${p.version}`)])),
+    gaps: [...new Set([...gaps, ...missed])],
     packages: packages.length, unchecked: unchecked.length, skipped, vulnerable: findings.length,
     advisories: findings.reduce((n, f) => n + f.advisories.length, 0), groups, notes,
   };
+  if (quick) return result;
   // The ranking is final here, so do not make people wait for the rest.
   progress('Checking what the upgrades could break, and searching for exploit write-ups', { result });
   await Promise.all([

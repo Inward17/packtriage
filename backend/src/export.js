@@ -18,6 +18,7 @@ function toMarkdown(r) {
     `# PackTriage report: ${safe(r.repo)}`, '',
     `Scanned ${r.scannedAt} from ${r.lockfiles.map(safe).join(', ')}.`, '',
     `- Packages: ${r.packages}`, `- Vulnerable: ${r.vulnerable}`, `- Not checked: ${r.unchecked}`,
+    ...(r.proof ? ['', '## Before and after', '', r.proof.text] : []),
     ...(r.notes.length ? ['', '## Limits of this scan', '', ...r.notes.map((n) => `- ${safe(n)}`)] : []),
     ...(commands.length ? ['', '## Run these now', '', '```', ...commands, '```'] : []),
   ];

@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
 import { chooseLocks } from './managers.js';
@@ -12,10 +14,24 @@ const FILES = 'package-lock.json, pnpm-lock.yaml, yarn.lock, uv.lock, poetry.loc
 const TEST_FOLDER = /(?:^|\/)(?:tests?|__tests__|__mocks__|spec|e2e|examples?|benchmarks?)\//;
 const TEST = /(?:^|\/)(?:tests?|__tests__|__mocks__|spec|e2e|examples?|benchmarks?)\/|\.(?:test|spec)\.[^/]+$|(?:^|\/)(?:test_[^/]*|[^/]*_test|conftest)\.py$/;
 
+/** A branch name that is safe to put in an address. */
+export function checkBranch(name) {
+  let branch;
+  try {
+    branch = decodeURIComponent(name);
+  } catch {
+    branch = '';
+  }
+  if (!/^[\w@+][\w.@+/-]{0,199}$/.test(branch) || branch.includes('..') || branch.includes('//')) throw new CallError('That branch name cannot be used', { status: 400 });
+  return branch;
+}
+
 export function parseRepo(input) {
   const match = /^(?:https?:\/\/(?:www\.)?github\.com\/)?([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9._-]{1,100}?)(?:\.git)?(?:[/?#].*)?$/.exec(String(input).trim());
   if (!match || /^\.+$/.test(match[2])) throw new CallError('Enter a GitHub repo as owner/name or its URL', { status: 400 });
-  return { owner: match[1], repo: match[2] };
+  const target = { owner: match[1], repo: match[2] };
+  const [, branch] = /^(?:https?:\/\/(?:www\.)?github\.com\/)?[^/]+\/[^/]+\/tree\/([^?#]+?)\/?(?:[?#].*)?$/.exec(String(input).trim()) ?? [];
+  return branch ? { ...target, ref: checkBranch(branch) } : target;
 }
 
 /** Fetch with the app's error type, so withRetry knows what is worth retrying. */
@@ -62,13 +78,23 @@ export function* untar(buffer) {
   }
 }
 
-/** Download a public repo and return its lockfiles and shipped source. */
-export async function loadRepo({ owner, repo }, retry, onSize = () => {}) {
+/** Yield { path, text() } for each file in a local folder. Links are not followed. */
+function* walk(folder, inside = '') {
+  for (const item of readdirSync(join(folder, inside), { withFileTypes: true })) {
+    const path = `${inside}${item.name}`;
+    if (item.isDirectory()) {
+      if (item.name !== '.git' && !SKIP.test(`${path}/`)) yield* walk(folder, `${path}/`);
+    } else if (item.isFile()) yield { path, text: () => readFileSync(join(folder, path), 'utf8') };
+  }
+}
+
+async function* download({ owner, repo, ref }, retry, onSize) {
   const archive = await withRetry(async () => {
     let response;
     try {
-      response = await request(`https://codeload.github.com/${owner}/${repo}/tar.gz/HEAD`);
+      response = await request(`https://codeload.github.com/${owner}/${repo}/tar.gz/${ref ? ref.split('/').map(encodeURIComponent).join('/') : 'HEAD'}`);
     } catch (error) {
+      if (error.status === 404 && ref) throw new CallError(`${owner}/${repo} has no public branch called ${ref}`, { status: 404 });
       if (error.status === 404) throw new CallError(`${owner}/${repo} was not found, or it is private. PackTriage reads public repos only`, { status: 404 });
       throw error;
     }
@@ -91,12 +117,26 @@ export async function loadRepo({ owner, repo }, retry, onSize = () => {}) {
     throw new CallError('This repo is too large to scan, or its download was damaged', { status: 413, cause: error });
   }
 
+  for (const file of untar(tar)) yield { path: file.path.slice(file.path.indexOf('/') + 1), text: file.text };
+  // GitHub writes the commit into the archive's first header.
+  return /comment=([0-9a-f]{40})\n/.exec(tar.toString('latin1', 0, 1024))?.[1] ?? null;
+}
+
+/** Read a public repo, one of its branches or a local folder, and return its lockfiles and shipped source. */
+export async function loadRepo(target, retry, onSize = () => {}) {
+  const files = target.folder ? walk(target.folder) : download(target, retry, onSize);
   const lockfiles = [];
   const sources = [];
   const python = [];
   const manifests = [];
-  for (const file of untar(tar)) {
-    const path = file.path.slice(file.path.indexOf('/') + 1);
+  let commit = null;
+  for (;;) {
+    const { value: file, done } = await files.next();
+    if (done) {
+      commit = file ?? null;
+      break;
+    }
+    const { path } = file;
     if (SKIP.test(path)) continue;
     if (LOCKFILE.test(path)) TEST_FOLDER.test(path) || lockfiles.push({ path, text: file.text() });
     else if (/(?:^|\/)(?:package\.json|pyproject\.toml|Pipfile)$/.test(path)) manifests.push({ path, text: file.text() });
@@ -107,7 +147,7 @@ export async function loadRepo({ owner, repo }, retry, onSize = () => {}) {
   if (!lockfiles.length) {
     throw new CallError(`No lockfile in this repo, so installed versions are unknown. Create one (for example with npm install or uv lock), commit it, and scan again. PackTriage reads ${FILES}`, { status: 422 });
   }
-  return { ...chooseLocks(lockfiles, manifests), sources, python, manifests: manifests.filter((m) => m.path.endsWith('.json') && !TEST_FOLDER.test(m.path)).map((m) => m.text) };
+  return { commit, ...chooseLocks(lockfiles, manifests), sources, python, manifests: manifests.filter((m) => m.path.endsWith('.json') && !TEST_FOLDER.test(m.path)).map((m) => m.text) };
 }
 
 const packageOf = (specifier) => specifier.split('/').slice(0, specifier.startsWith('@') ? 2 : 1).join('/');

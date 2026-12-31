@@ -7,7 +7,8 @@ import { fixFor, fixStep, groupFindings } from '../src/scan.js';
 test('accepts repo names and URLs, rejects everything else', () => {
   assert.deepEqual(parseRepo('a/b.js'), { owner: 'a', repo: 'b.js' });
   assert.deepEqual(parseRepo(' https://github.com/a/b.git '), { owner: 'a', repo: 'b' });
-  assert.deepEqual(parseRepo('https://github.com/a/b/tree/main?x=1'), { owner: 'a', repo: 'b' });
+  assert.deepEqual(parseRepo('https://github.com/a/b/tree/fix/x?y=1'), { owner: 'a', repo: 'b', ref: 'fix/x' });
+  assert.deepEqual(parseRepo('https://github.com/a/b/blob/main/x.js'), { owner: 'a', repo: 'b' });
   for (const bad of ['', 'a', 'a/..', '../b', 'https://evil.com/a/b', 'a b/c']) assert.throws(() => parseRepo(bad), /owner\/name/);
 });
 

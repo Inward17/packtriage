@@ -110,6 +110,19 @@ There are three answers, and none of them is "safe":
 
 It matches names. It does not run your code, so a match can turn out harmless and a change described only in general words can be missed. It checks the 6 most urgent breaking upgrades of direct dependencies in each scan. Produck cuts long pages at 50,000 characters, so when a changelog does not reach back to your version, the whole file comes from GitHub instead.
 
+## Prove the fix worked
+
+Scan the same repo again after upgrading, and PackTriage compares both scans: what is fixed, what is still vulnerable, and what is new. On the page, enter the branch with the upgrades under "Made the upgrades? Prove it". In the terminal, name a branch or a local folder:
+
+```
+node backend/src/cli.js owner/name --fixed my-branch
+node backend/src/cli.js owner/name --fixed ../my-copy
+```
+
+A package counts as fixed only if the second scan really checked it. If the lookup failed, the lockfile is gone or the exact version is no longer recorded, it is listed as "could not confirm". GitHub scans show the commit they read. The result can be copied into a pull request.
+
+This proves the known vulnerabilities are gone, not that the app still works. Run your tests for that.
+
 ## When something fails
 
 - **Timeouts, rate limits, server errors:** retried with backoff, for the failed calls only. Produck's own wait time is respected, and one wait holds back every request instead of letting the others fail too.

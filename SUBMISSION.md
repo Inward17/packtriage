@@ -1,6 +1,6 @@
 # PackTriage
 
-**Know what to upgrade first, and what it might break.**
+**Know what to upgrade first, what it might break, and prove it worked.**
 
 Code: https://github.com/Inward17/packtriage
 Demo app: https://github.com/Inward17/packtriage-demo
@@ -20,6 +20,8 @@ Paste a public GitHub repo. PackTriage checks every installed package, then sort
 On the demo app, the alerts become **4 upgrades to make now** and 2 to watch. Each one shows a severity score out of 100 (the official CVSS score times ten), what the threat could do in plain words, its reasons, the exact command to run, and a ready-written GitHub issue. You review and submit the issue yourself.
 
 For upgrades that cross a breaking release, it reads the package's changelog and points to the lines in your code that use what changed. On the demo app, `jsonwebtoken` 9 changes `verify()`, and PackTriage names `src/index.js:15`. When it cannot tell, it says so.
+
+After the upgrades, it scans again and compares. On the demo app, vulnerable packages went from 17 to 7 and all 6 urgent ones were cleared. A package counts as fixed only if the second scan really checked it.
 
 It suggests the safest stable version, not the newest one: a release in the nearest fixed line that has been out for at least a week. Test releases are never suggested, and if the only fix is newer than a week, it says so.
 
@@ -50,7 +52,8 @@ These are fetched without Produck: the repo archive, exploit likelihood scores f
 - In a copy of the demo app, running the 4 suggested upgrades cleared every package marked Fix now, confirmed with `npm audit`.
 - `/fix-vulnerabilities` cleared every Fix now package in the demo app twice. The first run had no saved workflow and took 47 turns and 118 seconds. The second reused the one saved in Produck and took 40 turns and 93 seconds. That is one run each, and the permissions and instructions also improved in between, so not all of the gain comes from reuse.
 - On `we45/Vulnerable-Flask-App`, a deliberately old Python app, it found the use of `before_first_request`, which Flask 2.3 removed, on the right line.
-- 67 automated tests cover lockfile reading, ranking, breaking changes, retries, issue drafts, the server and a full scan.
+- After the demo app's upgrades, the 7 packages PackTriage still lists are the same ones `npm audit` lists, again apart from `mocha`.
+- 71 automated tests cover lockfile reading, ranking, breaking changes, before and after comparison, retries, issue drafts, the server and a full scan.
 
 ## Limits
 

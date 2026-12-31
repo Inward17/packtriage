@@ -139,6 +139,15 @@ td b { font-variant-numeric: tabular-nums; }
 .run { margin-top: 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px 24px; }
 .run h2 { font-size: 1.25rem; }
 .run .commands { margin-top: 12px; }
+.proof .ends { display: flex; flex-wrap: wrap; gap: 8px 32px; margin-block: 16px; }
+.proof .ends b { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.proof ul { padding-left: 20px; }
+.proof li { overflow-wrap: anywhere; }
+.proof h3 { font-size: 1rem; margin-top: 16px; }
+.proof .why { margin-block: 16px 12px; }
+.prove input { box-shadow: inset 0 0 0 1px var(--soft); }
+.prove form { margin-top: 12px; flex-wrap: wrap; flex: none; }
+.prove label { flex-basis: 100%; }
 .breaks { font-size: .9375rem; max-width: 75ch; }
 .breaks h4 { font-size: 1rem; margin: 0; }
 .breaks p { margin-block: 4px 0; }
@@ -266,6 +275,8 @@ let cells = [];
 let calls = 0;
 let stop = null;
 let latest = null;
+// The first finished scan of a repo, which later scans of it are compared with.
+let first = null;
 
 // Screen readers hear only the milestones, not every progress tick.
 const announce = (text) => { $('live').textContent = text; };
@@ -377,7 +388,7 @@ function runNow(r) {
   if (commands.length < 2) return null;
   const manual = groups.filter((g) => !commandsFor(g).length).length;
   return el('section', { className: 'run' }, el('h2', {}, 'Run these now'),
-    el('p', { className: 'why' }, `In the folder with ${r.lockfiles.join(' or ')}.${manual ? ` ${plural(manual, 'more upgrade')} below must be done by hand.` : ''} Then scan again to confirm.`),
+    el('p', { className: 'why' }, `In the folder with ${r.lockfiles.join(' or ')}.${manual ? ` ${plural(manual, 'more upgrade')} below must be done by hand.` : ''} Then scan again to prove they worked.`),
     commandBlock(commands, 'Copy all commands'));
 }
 
@@ -389,10 +400,43 @@ function agentBlock(r) {
     commandBlock([{ command: `/fix-vulnerabilities ${r.repo}` }], 'Copy the Claude Code command'));
 }
 
+/** What a second scan of the same repo showed. */
+function proofBlock(p) {
+  const move = ({ from, to }) => (!to.length ? `${from.join(', ')}, now removed` : !from.length ? `${to.join(', ')}, new` : from.join() === to.join() ? `still ${to.join(', ')}` : `${from.join(', ')} to ${to.join(', ')}`);
+  const list = (name, rows, note) => (rows.length ? [el('h3', {}, `${name} (${rows.length})`), el('ul', {}, ...rows.map((row) => el('li', {}, el('code', {}, row.name), ` ${move(row)}${note(row)}`)))] : []);
+  const from = (s) => `${s.source}${s.commit ? `, commit ${s.commit.slice(0, 7)}` : ''}`;
+  const copy = el('button', { type: 'button', className: 'plain' }, 'Copy for a pull request');
+  copy.onclick = () => copyText(copy, p.text);
+  return el('section', { className: 'run proof' }, el('h2', {}, p.title),
+    el('div', { className: 'ends' },
+      el('div', {}, 'Vulnerable packages', el('br'), el('b', {}, `${p.before.vulnerable} to ${p.after.vulnerable}`)),
+      el('div', {}, 'Known threats', el('br'), el('b', {}, `${p.before.threats} to ${p.after.threats}`))),
+    ...list('Fixed', p.fixed, (row) => ` (${plural(row.threats, 'threat')} gone)`),
+    ...list('Still vulnerable', p.left, (row) => ` (${row.remaining} of ${plural(row.threats, 'threat')} left${row.urgent ? ', fix now' : ''})`),
+    ...list('Could not confirm', p.unknown, () => ''),
+    ...list('Not in the first scan', p.added, (row) => ` (${plural(row.threats, 'threat')}${row.tier === 'fix-now' ? ', fix now' : ''})`),
+    el('p', { className: 'why' }, `Before: ${from(p.before)}. After: ${from(p.after)}. This checks for known vulnerabilities, not that the app still works.`),
+    copy);
+}
+
+/** Scan again after the upgrades and compare. */
+function proveBlock(r) {
+  const input = el('input', { id: 'branch', placeholder: 'Default branch', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, value: r.ref ?? '' });
+  const label = el('label', { htmlFor: 'branch' }, 'Branch with the upgrades');
+  return el('section', { className: 'run prove' }, el('h2', {}, r.proof ? 'Check again' : 'Made the upgrades? Prove it'),
+    el('p', { className: 'why' }, 'Push the upgrades to GitHub, then scan again. PackTriage compares both scans and shows what is really gone.'),
+    el('form', { onsubmit: (event) => {
+      event.preventDefault();
+      const branch = input.value.trim();
+      $('repo').value = `${r.repo}${branch ? `/tree/${branch}` : ''}`;
+      $('form').requestSubmit();
+    } }, label, input, el('button', {}, 'Scan again and compare')));
+}
+
 // Places look like "src/index.js:15".
 function placeLink(repo, place) {
   const at = place.lastIndexOf(':');
-  return link(`https://github.com/${repo}/blob/HEAD/${place.slice(0, at).split('/').map(encodeURIComponent).join('/')}#L${place.slice(at + 1)}`, place);
+  return link(`https://github.com/${repo}/blob/${latest?.commit ?? 'HEAD'}/${place.slice(0, at).split('/').map(encodeURIComponent).join('/')}#L${place.slice(at + 1)}`, place);
 }
 
 function breaks(repo, g, searching) {
@@ -498,9 +542,11 @@ function show(r, searching = false) {
   drawLegend(true);
   $('result').replaceChildren(...[
     // Not before the write-ups are in, so a file is never missing them.
+    r.proof ? proofBlock(r.proof) : null,
     searching ? null : exportRow(r),
     runNow(r),
     agentBlock(r),
+    searching || !(r.vulnerable || r.proof) ? null : proveBlock(r),
     r.vulnerable ? el('p', { className: 'note' }, 'Scores are out of 100: the official CVSS base score times ten. The worst comes first in each group.') : null,
     ...Object.entries(TIERS).flatMap(([tier, [name, hint]]) => {
       const groups = r.groups.filter((g) => g.tier === tier);
@@ -571,6 +617,22 @@ function onProgress({ text, packages, lockfiles, checked, result }) {
   if (result) show(result, true);
 }
 
+/** Show a finished scan, compared with the first one if this repo was scanned before. */
+async function finish(result) {
+  if (first?.repo.toLowerCase() === result.repo.toLowerCase()) {
+    try {
+      const response = await post('/api/compare', { before: first, after: result });
+      const proof = await response.json();
+      if (!response.ok) throw new Error(proof.message);
+      result.proof = proof;
+    } catch (error) {
+      showError(`The scan worked, but it could not be compared with the first one. ${explain(error)}`);
+    }
+  } else first = result;
+  show(result);
+  if (result.proof) announce(`${result.proof.title}. ${result.proof.summary}`);
+}
+
 // Follows the system until the button is used.
 const systemDark = matchMedia('(prefers-color-scheme: dark)');
 const isDark = () => (document.documentElement.style.colorScheme || (systemDark.matches ? 'dark' : 'light')) === 'dark';
@@ -605,6 +667,7 @@ $('form').onsubmit = async (event) => {
   $('cancel').hidden = false;
   $('title').focus();
   stop = new AbortController();
+  const shown = latest && { result: latest, cells, caption: $('caption').textContent, look: $('field').className };
   latest = null;
   $('field').replaceChildren();
   $('legend').replaceChildren();
@@ -637,7 +700,7 @@ $('form').onsubmit = async (event) => {
         const payload = JSON.parse(data);
         if (type === 'progress') onProgress(payload);
         if (type === 'call') logCall(payload);
-        if (type === 'result') { finished = true; show(payload); }
+        if (type === 'result') { finished = true; await finish(payload); }
         if (type === 'failed') throw new Error(payload.message);
       }
     }
@@ -648,7 +711,14 @@ $('form').onsubmit = async (event) => {
     $('field').classList.remove('checking');
     // A ranking that already arrived is still good. Show it again without "Searching…".
     if (latest) show(latest);
-    else {
+    else if (shown) {
+      // The new scan did not get far, so go back to the last result.
+      ({ cells } = shown);
+      $('field').className = shown.look;
+      $('field').replaceChildren(...cells);
+      $('caption').textContent = shown.caption;
+      show(shown.result);
+    } else {
       $('form-home').append($('form'));
       $('scan').hidden = $('calls').hidden = true;
       $('start').hidden = false;

@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { compareScans } from './compare.js';
 import { EXPORTS } from './export.js';
 import { draftIssue, findExisting, issueUrl } from './issue.js';
 import { connect, Router } from './produck.js';
@@ -101,6 +102,11 @@ async function handleExport(req, url, res) {
   res.end(text);
 }
 
+async function handleCompare(req, res) {
+  const { before, after } = await readBody(req);
+  json(res, 200, fromResult(() => compareScans(before, after)));
+}
+
 createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://localhost:${PORT}`);
@@ -108,7 +114,7 @@ createServer(async (req, res) => {
     const site = req.headers['sec-fetch-site'];
     const foreign = !LOCAL.test(req.headers.host) || (url.pathname.startsWith('/api/') && site !== 'same-origin');
     if (foreign) return json(res, 403, { message: 'Open PackTriage from this computer' });
-    const posts = url.pathname === '/api/issue' || url.pathname === '/api/export';
+    const posts = ['/api/issue', '/api/export', '/api/compare'].includes(url.pathname);
     if (req.method !== (posts ? 'POST' : 'GET')) return json(res, 405, { message: 'Not allowed' });
     if (url.pathname === '/') {
       res.writeHead(200, {
@@ -120,6 +126,7 @@ createServer(async (req, res) => {
     if (url.pathname === '/api/scan') return await handleScan(url, res);
     if (url.pathname === '/api/issue') return await handleIssue(req, res);
     if (url.pathname === '/api/export') return await handleExport(req, url, res);
+    if (url.pathname === '/api/compare') return await handleCompare(req, res);
     json(res, 404, { message: 'Not found' });
   } catch (error) {
     if (!(error instanceof CallError)) console.error(error);
