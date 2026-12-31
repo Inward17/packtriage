@@ -49,7 +49,9 @@ export function compareScans(before, after) {
   const progress = fixed.length || partly;
   // Only a scan with a package fully fixed and nothing new may say "confirmed".
   const status = urgent ? (progress ? 'open' : 'unchanged') : added.length ? 'new' : unknown.length ? 'unsure' : fixed.length ? 'confirmed' : partly ? 'partly' : 'unchanged';
-  const surprise = added.length ? `${plural(added.length, 'package')} ${added.length === 1 ? 'has' : 'have'} new threats` : '';
+  // A package that was already urgent is counted above.
+  const hurry = added.filter((p) => p.tier === 'fix-now' && !left.some((l) => l.name === p.name)).length;
+  const surprise = added.length ? `${plural(added.length, 'package')} ${added.length === 1 ? 'has' : 'have'} new threats${!hurry ? '' : hurry === added.length ? ' that need fixing now' : `, ${hurry} to fix now`}` : '';
   const title = {
     confirmed: cleared ? `Fix confirmed: ${cleared === 1 ? 'the urgent package is' : `all ${cleared} urgent packages are`} clear` : `Fix confirmed for ${plural(fixed.length, 'package')}`,
     open: `Not finished: ${plural(urgent, 'package')} still ${urgent === 1 ? 'needs' : 'need'} fixing now`,

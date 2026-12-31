@@ -41,6 +41,8 @@ test('the title never says more than the second scan showed', () => {
   const title = (installed, findings, extra) => compareScans(first, result(installed, findings, extra)).title;
   assert.equal(title(['a@2.0.0'], []), 'Fix confirmed for 1 package');
   assert.equal(title(['a@2.0.0', 'b@1.0.0'], [['b', 'schedule', ['CVE-3']]]), '1 fixed, but 1 package has new threats');
+  assert.equal(title(['a@2.0.0', 'b@1.0.0'], [['b', 'fix-now', ['CVE-3']]]), '1 fixed, but 1 package has new threats that need fixing now');
+  assert.equal(title(['a@2.0.0'], [['b', 'fix-now', ['CVE-3']], ['c', 'watch', ['CVE-5']]]), '1 fixed, but 2 packages have new threats, 1 to fix now');
   assert.equal(title(['a@2.0.0'], [['a', 'schedule', ['CVE-4']]]), '1 fixed, but 1 package has new threats');
   assert.equal(title(['a@1.5.0'], [['a', 'schedule', ['CVE-2']]]), 'Partly fixed: 1 package still vulnerable');
   assert.equal(title(['a@1.5.0'], [['a', 'fix-now', ['CVE-2']], ['b', 'watch', ['CVE-3']]]), 'Not finished: 1 package still needs fixing now, and 1 package has new threats');
