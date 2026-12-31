@@ -45,6 +45,7 @@ Four things are fetched without Produck: the repo archive, exploit likelihood sc
 - On the demo app, it matches `npm audit` except for `mocha`, which npm counts only because of the packages it depends on.
 - On OWASP NodeGoat, it checked all 1,091 packages in 56 seconds, including two rate limit waits.
 - In a copy of the demo app, running the 4 suggested upgrades cleared every package marked Fix now, confirmed with `npm audit`.
+- `/fix-vulnerabilities` cleared every Fix now package in the demo app twice. The first run had no saved workflow and took 47 turns and 118 seconds. The second reused the one saved in Produck and took 40 turns and 93 seconds. That is one run each, and the permissions and instructions also improved in between, so not all of the gain comes from reuse.
 - 61 automated tests cover lockfile reading, ranking, retries, issue drafts, the server and a full scan.
 
 ## Limits
